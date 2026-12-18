@@ -1,0 +1,51 @@
+## Interface: 16001
+## Title: BayzUI - Tooltip
+## Title-enUS: BayzUI - Tooltip
+## Title-koKR: BayzUI - Tooltip
+## Title-deDE: BayzUI - Tooltip
+## Title-frFR: BayzUI - Tooltip
+## Title-esES: BayzUI - Tooltip
+## Title-esMX: BayzUI - Tooltip
+## Title-ruRU: BayzUI - Tooltip
+## Title-zhCN: BayzUI - Tooltip
+## Title-zhTW: BayzUI - Tooltip
+## Notes: Clean BayzUI Style tooltips for characters, NPCs, items, and spells (/bzt, /bztip, /툴팁)
+## Notes-enUS: Clean BayzUI Style tooltips for characters, NPCs, items, and spells (/bzt, /bztip, /툴팁)
+## Notes-koKR: 캐릭터·NPC·아이템·주문·퀘스트 툴팁 꾸미기 및 확장 정보 표시 (/bzt, /bztip, /툴팁)
+## Notes-deDE: Übersichtliche Tooltips für Charakter, NSC, Gegenstände und Zauber (/bzt, /bztip, /툴팁)
+## Notes-frFR: Infobulles claires pour personnages, PNJ, objets et sorts (/bzt, /bztip, /툴팁)
+## Notes-esES: Descripciones emergentes claras para personajes, PNJ, objetos y hechizos (/bzt, /bztip, /툴팁)
+## Notes-esMX: Descripciones emergentes claras para personajes, PNJ, objetos y hechizos (/bzt, /bztip, /툴팁)
+## Notes-ruRU: Удобные подсказки для персонажей, НИП, предметов и заклинаний (/bzt, /bztip, /툴팁)
+## Notes-zhCN: 角色、NPC、物品与法术鼠标提示美化与信息扩展 (/bzt, /bztip, /툴팁)
+## Notes-zhTW: 角色、NPC、物品與法術滑鼠提示美化與資訊擴充 (/bzt, /bztip, /툴팁)
+## Author: BayzUI
+## Version: 1.0.0
+## Category: BayzUI
+## X-License: GPL-3.0
+## X-Credits: Classic-DB (CMaNGOS, GPL-3.0)
+## X-Donate: https://buymeacoffee.com/qqhrqqhr2
+## X-Website: https://github.com/BayzUI/BayzUI-Tooltip
+## IconTexture: Interface\AddOns\BayzUI-Tooltip\Media\Icon
+## AddonCompartmentFunc: BayzUI_Tooltip_OnAddonCompartmentClick
+## X-Curse-Project-ID: 1755570
+## SavedVariables: BayzUI_TooltipDB, BayzUI_SharedData, BayzUI_ShareStore_Tooltip, BayzUI_DisplayPreferences
+## SavedVariablesPerCharacter: BayzUI_TooltipPerCharDB
+## OptionalDeps: Blizzard_PTRFeedback, BayzUI-Data
+
+Libs\BayzUIGamePad\GamePad.lua
+Libs\BayzUISkin\Skin.lua
+Libs\BayzUIShare\Share.lua
+Libs\BayzUISettings\Settings.lua
+Next\Session.lua
+Next\Subjects.lua
+Next\Inspect.lua
+Next\Observations.lua
+Next\Content.lua
+Next\Panel.lua
+Next\Attachments.lua
+Next\Compare.lua
+Next\Reader.lua
+Next\Market.lua
+Next\Diagnostics.lua
+Next\Driver.lua

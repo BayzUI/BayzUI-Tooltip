@@ -1,0 +1,8 @@
+<Bindings>
+    <Binding name="BAYZUIREADDETAIL" header="BAYZUIREADER" category="ADDONS">
+        if BayzUI_Tooltip then BayzUI_Tooltip.OpenDetails() end
+    </Binding>
+    <Binding name="BAYZUIREADOPTIONS" category="ADDONS">
+        if BayzUI_Tooltip and BayzUI_Tooltip.Options then BayzUI_Tooltip.Options() end
+    </Binding>
+</Bindings>
