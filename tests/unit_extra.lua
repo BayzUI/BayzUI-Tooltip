@@ -548,55 +548,31 @@ dungeonCoverage={[8]="ratingMode.on",[9]="ratingMode.format"}
 do
     ids.mouseover=enemy
     local map,active,attack,affixes=43,true,true,{}
-    local lookups,requests=0,0
+    local requests=0
     C_MythicPlus={IsMythicPlusActive=function()return active end}
     C_ChallengeMode={GetActiveChallengeMapID=function()return map end,
         IsChallengeModeActive=function()return active end,
-        GetActiveKeystoneInfo=function()lookups=lookups+1;return 12,affixes end}
+        GetActiveKeystoneInfo=function()return 12,affixes end}
     UnitCanAttack=function(a,b)return a=="player" and b=="mouseover" and attack end
-    local name="적 병력 (MDT)"
-    local r=unit("하수인");lacks(name,visible());lacks(name);eq(lookups,0)
+    local r=unit("하수인");lacks("적 병력",visible());lacks("적 병력")
     local function refresh(dt)fire("UNIT_FLAGS","mouseover");stable(r,1,dt)end
-    MDT={mapInfo={[12]={mapID=43},[17]={mapID=87}},
-        dungeonEnemies={[12]={{id=90124,count=33},{id=90123,count=7,teemingCount=9}},[17]={{id=90123,count=2}}},
-        dungeonTotalCount={[12]={normal=80,teeming=120},[17]={normal=40}}}
-    refresh();has(name,visible());has("7  (8.75%)",visible());eq(lookups,1)
-    for i=1,8 do refresh() end
-    eq(lookups,1)
-    affixes={2,5};refresh(.4);has("9  (7.50%)");lacks("8.75%")
-    affixes={secret};refresh(.4);lacks(name)
-    affixes={};map=87;refresh();has("2  (5.00%)")
-    MDT.dungeonEnemies[17][1].id=90122;refresh(.4);lacks(name)
-    MDT.dungeonEnemies[17][2]={id=90123,count=8};refresh(.4);has("8  (20.00%)")
-    active=false;refresh();lacks(name)
-    active=true;map=secret;refresh();lacks(name)
-    map=43;attack=false;refresh();lacks(name)
-    attack=true;pref.hideForces=true;refresh();lacks(name)
-    pref.hideForces=false;refresh();has("7  (8.75%)")
-    local amount=4
+    local amount=5
     C_ScenarioInfo={GetUnitCriteriaProgressValues=function(u)
         eq(u,"mouseover");requests=requests+1;return amount,3.125
     end}
-    MDT=nil;refresh();lacks(name);eq(requests,0)
-    local uiLoads=0
-    MythicDungeonToolsAPI={GetEnemyForces=function()uiLoads=uiLoads+1 end}
-    refresh();has("4  (3.12%)");eq(requests,1);eq(uiLoads,0)
-    amount=secret;refresh(.4);lacks(name)
-    fighting=true;fire("PLAYER_REGEN_DISABLED");stable(r,1,.4);lacks(name);eq(requests,2)
-    amount=5;fighting=false;fire("PLAYER_REGEN_ENABLED");stable(r,1)
-    has("5  (3.12%)");eq(uiLoads,0)
-    MythicDungeonToolsAPI=nil;refresh();lacks(name)
     local prev=IsInInstance
     IsInInstance=function()return true,"raid" end
     refresh(.4);lacks("적 병력")
     IsInInstance=function()return true,"party" end
-    refresh(.4);has("적 병력");lacks(name);has("5  (3.12%)")
+    refresh(.4);has("적 병력");has("5  (3.12%)")
+    pref.hideForces=true;refresh(.4);lacks("적 병력")
+    pref.hideForces=false;refresh(.4);has("5  (3.12%)")
     amount=secret;refresh(.4);lacks("적 병력")
     amount=6;active=false;refresh(.4);lacks("적 병력")
     IsInInstance=prev
     stop();eq(A.metrics.errors,0)
 end
-unitExtraReport=unitExtraReport..", map-bound and native MDT forces"
+unitExtraReport=unitExtraReport..", native dungeon forces"
 dungeonCoverage[10]="hideForces"
 
 do

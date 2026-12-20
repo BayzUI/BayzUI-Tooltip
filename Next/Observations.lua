@@ -148,6 +148,9 @@ local function appearanceSource(s,add,api,id)
 
     if ref or not icon or not grade then
         local _,actual,tier,_,_,_,_,_,_,file=ask(_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info,ref or item)
+        if not actual and not tier and not file then
+            _,actual,tier,_,_,_,_,_,_,file=ask(C_Item and C_Item.GetItemInfo or GetItemInfo,ref or item)
+        end
         local kind,key,returned=unpackLink(actual)
         if kind=="item" and key==item and (not requested or requested=="" or requested==returned) then
             grade=(ref and quality(tier)) or grade or quality(tier)

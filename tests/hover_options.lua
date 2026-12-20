@@ -15,24 +15,26 @@ eq(profiles[3].revealKey,"PADRTRIGGER");eq(profiles[3].hideInCombat,"spell")
 local cmd=SlashCmdList.BAYZUIREADOUT
 cmd("")
 local win=BayzUIReadoutPreferences
+local h=N.settingsWin
 local function control(key)
-    for _,action in ipairs(win.actions) do
-        if action.spec and action.spec[1]==key then return action end
-    end
-    error("missing control "..key)
+    local b=h:Row(key)
+    assert(b,"missing control "..key)
+    return b
 end
 local function noAlt()
-    lacks("Alt",win.note:GetText())
-    for _,button in ipairs(win.actions) do
+    lacks("Alt",h:Part("help"):GetText())
+    for _,button in ipairs(h:Stops()) do
         if button.label then lacks("Alt",button.label:GetText() or "") end
     end
 end
+local allTabs={"general","units","items","display","rules","auras","icons","profiles","style"}
 for _,locale in ipairs({"en","ko"}) do
     cmd(locale)
-    for i=1,#win.tabs do win.selectTab(i);noAlt() end
-    local first=win.designIndex
-    repeat win.changeDesign(1);noAlt() until win.designIndex==first
-    win.selectTab(5)
+    for _,tk in ipairs(allTabs) do h:SelectTab(tk);noAlt() end
+    h:SelectTab("style")
+    local first=N.settingsState.designIndex
+    repeat control("category").press();noAlt() until N.settingsState.designIndex==first
+    h:SelectTab("rules")
     local reveal=control("revealKey")
     reveal:dispatch("OnEnter")
     for _,key in ipairs({"ctrl","none","PADLSHOULDER","PADRSHOULDER","PADLTRIGGER","PADRTRIGGER","shift"}) do
@@ -41,20 +43,21 @@ for _,locale in ipairs({"en","ko"}) do
     end
 end
 
-win.selectTab(8)
+h:SelectTab("profiles")
 local function import(key)
-    control("import").run()
-    win.editor:SetText("BayzUI-Tooltip/1 position=cursor compare=true hideAlways=spell revealKey="..key)
-    win.editor:dispatch("OnEnterPressed")
+    local imp=control("import")
+    imp.edit:SetText("BayzUI-Tooltip/1 position=cursor compare=true hideAlways=spell revealKey="..key)
+    imp.edit:dispatch("OnEnterPressed")
 end
-import("alt");eq(win.slot,4);eq(profiles[4].revealKey,"shift")
+import("alt");eq(N.settingsState.slot,4);eq(profiles[4].revealKey,"shift")
 eq(profiles[4].hideAlways,"spell");eq(p.hideAlways,false)
 import("invalid");eq(profiles[5],nil)
-control("load").run()
+control("profileLoad").press()
 eq(p.hideAlways,"spell");eq(p.revealKey,"shift")
-control("export").run()
-has("revealKey=shift",win.exportData);lacks("revealKey=alt",win.exportData)
-win.dismissExport();win:Hide()
+control("export").press()
+has("revealKey=shift",N.settingsState.lastExport);lacks("revealKey=alt",N.settingsState.lastExport)
+if BayzUISettingsDonateDialog then BayzUISettingsDonateDialog:Hide() end
+win:Hide()
 surface("GetSpellByID",32);offer(32,{"회복"},3);step(1)
 expect(N.active.filtered);expect(not A.OpenDetails())
 change("alt",true);expect(N.active.filtered)

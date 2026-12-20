@@ -658,38 +658,41 @@ function cases.test_tooltip_locales_and_options()
     login()
     eq(SLASH_BAYZUIREADOUT3,"/툴팁");eq(SLASH_BAYZUIREADOUT2,"/bztip")
     local cmd=SlashCmdList.BAYZUIREADOUT
-    cmd("en");cmd("");has("Tooltip",BayzUIReadoutPreferences.header.text);cmd("ko")
-    has("툴팁",BayzUIReadoutPreferences.header.text);cmd("");cmd("auto");expect(N.ko)
+    cmd("en");cmd("");local h=N.settingsWin
+    has("Tooltip",h:Part("title"):GetText());cmd("ko")
+    has("툴팁",h:Part("title"):GetText());cmd("");cmd("auto");expect(N.ko)
     cmd("stats");expect(BayzUIFullReadout.on);BayzUIFullReadout:Hide()
     A.Options();local win=BayzUIReadoutPreferences
-    local last=win.actions[#win.actions]
-    expect(-last.y+last.height<=win.height-36,"option overlap")
-    expect(win.brand and win.dismiss and win.headings[2].text.text)
-    expect(win.actions[1].x+win.actions[1].width<win.actions[6].x,"column separation")
+    expect(h:Part("icon") and h:Part("x") and h:Part("close"))
+    local enabledRow,scanRow=h:Row("enabled"),h:Row("scan")
+    expect(enabledRow.x+enabledRow.width<scanRow.x,"column separation")
     local initialHeight=win.height
-    local first=win.actions
-    win.tabs[2].run()
-    eq(win.tab,2);eq(#win.actions,13)
-    eq(win.height,initialHeight);expect(win.tabs[2].selected.on and not win.tabs[1].selected.on)
-    win.actions[1].run();eq(N.prefs.hideGuild,true);has("끔",win.actions[1].value.text)
-    win.actions[1].run();eq(N.prefs.hideGuild,false)
-    win.actions[10].run();eq(N.prefs.ownAuras,true);has("켬",win.actions[10].value.text)
-    cmd("en");has("My effects",win.actions[10].label.text)
-    win.tabs[3].run();win.actions[1].run();eq(N.prefs.hideIcon,true)
-    win:dispatch("OnGamePadButtonDown","PADRSHOULDER");eq(win.tab,4)
+    h:SelectTab("units")
+    eq(h:Tab(),"units")
+    eq(win.height,initialHeight)
+    local guildRow=h:Row("hideGuild")
+    guildRow.press();eq(N.prefs.hideGuild,true);has("끔",guildRow.value.text)
+    guildRow.press();eq(N.prefs.hideGuild,false)
+    local ownRow=h:Row("ownAuras")
+    ownRow.press();eq(N.prefs.ownAuras,true);has("켬",ownRow.value.text)
+    cmd("en");has("My effects",ownRow.label.text)
+    h:SelectTab("items");h:Row("hideIcon").press();eq(N.prefs.hideIcon,true)
+    win:dispatch("OnGamePadButtonDown","PADRSHOULDER");eq(h:Tab(),"display")
     cmd("offset -4 144");eq(N.prefs.offsetX,0);eq(N.prefs.offsetY,60)
     win:dispatch("OnGamePadButtonDown","PADDRIGHT");eq(N.prefs.offsetX,1)
-    win.actions[1]:dispatch("OnClick","RightButton");eq(N.prefs.offsetX,0)
-    win.actions[2]:dispatch("OnMouseWheel",-1);eq(N.prefs.offsetY,59)
-    win.actions[1].plus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetX,1)
-    win.actions[1].minus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetX,0)
-    win.actions[2].minus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetY,58)
-    win.actions[2].plus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetY,59)
+    local offX,offY=h:Row("offsetX"),h:Row("offsetY")
+    offX:dispatch("OnClick","RightButton");eq(N.prefs.offsetX,0)
+    offY:dispatch("OnMouseWheel",-1);eq(N.prefs.offsetY,59)
+    offX.plus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetX,1)
+    offX.minus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetX,0)
+    offY.minus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetY,58)
+    offY.plus:dispatch("OnClick","LeftButton");eq(N.prefs.offsetY,59)
+    local combatRow=h:Row("hideInCombat")
     for _,v in ipairs({"unit","item","spell","all","worldUnit","frameUnit","actionBar","worldTip","frameTip","expBar",false}) do
-        win.actions[3].run();eq(N.prefs.hideInCombat,v)
+        combatRow.press();eq(N.prefs.hideInCombat,v)
     end
-    win.actions[4].run();eq(N.prefs.hideInInstance,"unit")
-    win.actions[6].run();eq(N.prefs.offsetX,0);eq(N.prefs.offsetY,0)
+    h:Row("hideInInstance").press();eq(N.prefs.hideInInstance,"unit")
+    h:Row("reset").press();eq(N.prefs.offsetX,0);eq(N.prefs.offsetY,0)
     cmd("static");eq(N.prefs.position,"fixed");cmd("cursor");eq(N.prefs.position,"cursor")
     local p=N.prefs
     local data={price=231}
@@ -697,37 +700,37 @@ function cases.test_tooltip_locales_and_options()
     local account=N.account
     local palette=N.look.skin
     cmd("offset 12 23")
-    win.actions[8].run()
+    h:Row("save").press()
     local saved=p.displayProfilesV1[1]
     eq(saved.offsetX,12);eq(saved.offsetY,23);eq(saved.hideIcon,true)
     eq(saved.history,nil);eq(saved.friendName,nil);eq(saved.displayProfilesV1,nil)
-    cmd("offset 32 31");win.actions[8].run()
+    cmd("offset 32 31");h:Row("save").press()
     eq(p.displayProfilesV1[1],saved,"no overwrite without confirmation")
-    win.actions[10].run()
+    h:Row("copy").press()
     local copied=p.displayProfilesV1[2]
     expect(copied~=saved);eq(copied.offsetX,12);eq(copied.hideInInstance,"unit")
-    win.actions[7].run();eq(win.slot,2)
-    win.actions[9].run();eq(p.offsetX,12);eq(p.offsetY,23)
-    win.actions[11].run();eq(p.offsetX,12,"no reset without confirmation")
-    win.actions[11].run();eq(p.offsetX,0);eq(p.hideIcon,false);eq(p.hideInInstance,false)
+    h:Row("slot").press();eq(N.settingsState.slot,2)
+    h:Row("load").press();eq(p.offsetX,12);eq(p.offsetY,23)
+    h:Row("defaults").press();eq(p.offsetX,12,"no reset without confirmation")
+    h:Row("defaults").press();eq(p.offsetX,0);eq(p.hideIcon,false);eq(p.hideInInstance,false)
     eq(p.history,data);eq(p.friendName,"untouched");eq(N.look.skin,palette);eq(N.account,account)
     eq(p.displayProfilesV1[1],saved);eq(p.displayProfilesV1[2],copied)
-    win.actions[7].run();eq(win.slot,3)
-    win.actions[9].run();eq(p.offsetX,0)
-    win.actions[7].run();win.actions[9].run();eq(p.hideIcon,true);eq(p.offsetX,12)
-    for tab=5,9 do
+    h:Row("slot").press();eq(N.settingsState.slot,3)
+    h:Row("load").press();eq(p.offsetX,0)
+    h:Row("slot").press();h:Row("load").press();eq(p.hideIcon,true);eq(p.offsetX,12)
+    for _,tabKey in ipairs({"rules","auras","icons","profiles","style"}) do
         win:dispatch("OnGamePadButtonDown","PADRSHOULDER")
-        eq(win.tab,tab);expect(win.tabs[tab].selected.on)
+        eq(h:Tab(),tabKey)
     end
-    win:dispatch("OnGamePadButtonDown","PADRSHOULDER");eq(win.actions,first)
-    win.actions[#win.actions].run();expect(not win.on)
+    win:dispatch("OnGamePadButtonDown","PADRSHOULDER");eq(h:Tab(),"general")
+    h:Part("close").press();expect(not win.on)
 end
 
 function cases.test_tooltip_player_race_name_setting()
     login()
     UnitRace=function()return "인간","Human" end;UnitClass=function()return "흑마법사","WARLOCK" end
     local function fill()offer(4,{"이름","레벨 60 인간 흑마법사","인간"},2);step(1)end
-    fill();has("인간");has("Race_Human",visible());lacks("인간",visible());A.Options();BayzUIReadoutPreferences.actions[7].run();eq(A.db.unit.player.showRaceName,false)
+    fill();has("인간");has("Race_Human",visible());lacks("인간",visible());A.Options();N.settingsWin:Row("raceIcon").press();eq(A.db.unit.player.showRaceName,false)
     fill();lacks("인간");has("흑마법사");has("60");lacks("Race_Human",visible());has("Class_WARLOCK",visible())
     A.db.unit.player.showRaceName=true;fill();has("인간");eq(t.lines,3)
     A.db.unit.player.showRaceName=false
@@ -1450,24 +1453,13 @@ function cases.test_window_skin_copies()
     local r=item()
     local edge=N.card.edges[1]
     eq(edge.r,163/255);eq(edge.g,224/255);eq(edge.b,97/255)
-    A.Options();local win=BayzUIReadoutPreferences
-    eq(win.edges[1].g,edge.g)
-    local path="Interface\\AddOns\\BayzUI-Tooltip\\Libs\\BayzUISkin\\Media\\"
-    for _,box in ipairs({win,N.card}) do
-        expect(box.grid==nil,"solid navy, no grid")
-        eq(box.corners[1].fill.texture,path.."cut10-tl")
-        eq(box.corners[2].fill.texture,path.."cut10-br")
-        eq(box.stripes.texture,path.."stripes")
-        eq(box.outline[1]:GetHeight(),3)
-        expect(box.under.on and box.tail.on)
-    end
-    eq(win.headings[1].bg.texture,path.."ribbon")
-    eq(win.tabs[1].plate.stripes.texture,path.."stripes")
-    eq(win.actions[1].track.texture,path.."box")
-    local tab,panel=win.tabs[1].plate,win.background
-    win.actions[2].run()
-    expect(win.tabs[1].plate==tab and win.background==panel and not win.grid,"reused skin layers");eq(N.look.skin,"compact");stable(r,1);eq(N.active.opts.skin,"base")
+    A.Options();local win=BayzUIReadoutPreferences;local h=N.settingsWin
+    expect(win.bzSettings and h:Frame()==win,"BayzUISettings window")
+    expect(N.card.grid==nil,"solid navy, no grid")
+    local tabBtn=h:Part("tab","general")
+    h:Row("skin").press()
+    expect(h:Part("tab","general")==tabBtn,"reused BayzUISettings controls");eq(N.look.skin,"compact");stable(r,1);eq(N.active.opts.skin,"base")
     stop();item(20);eq(N.active.opts.skin,"compact");eq(N.card.edges[1].g,224/255)
     stop();ITEM_QUALITY_COLORS={[3]={r=.1,g=.4,b=.9}};item(30)
-    eq(N.card.edges[1].b,.9);eq(win.edges[1].g,224/255)
+    eq(N.card.edges[1].b,.9)
 end

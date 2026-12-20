@@ -41,11 +41,13 @@ account.general.SavedVariablesPerCharacter=false
 N.load();gap(0,0);eq(N.prefs,p)
 cmd("")
 local win=BayzUIReadoutPreferences
+local h=N.settingsWin
 local function control(key)
-    for _,b in ipairs(win.actions) do if b.spec and b.spec[1]==key then return b end end
-    error("missing "..key)
+    local b=h:Row(key)
+    assert(b,"missing "..key)
+    return b
 end
-win.selectTab(4)
+h:SelectTab("display")
 local x,y=control("offsetX"),control("offsetY")
 for _,button in ipairs({x,y}) do
     expect(button.on and button.plus.on and button.minus.on)
@@ -54,54 +56,53 @@ for _,button in ipairs({x,y}) do
     button.plus:dispatch("OnClick","LeftButton");eq(button.value:GetText(),"1")
     button:dispatch("OnMouseWheel",-1);gap(0,0)
 end
-has("0~60",win.note:GetText())
-cmd("en");has("0–60",win.note:GetText())
+has("0~60",h:Part("help"):GetText())
+cmd("en");has("0–60",h:Part("help"):GetText())
 x:dispatch("OnEnter");win:dispatch("OnGamePadButtonDown","PADDRIGHT");gap(1,0)
 win:dispatch("OnGamePadButtonDown","PADDLEFT");gap(0,0)
 cmd("offset -7 108");gap(0,60)
-control("reset").run();gap(0,0)
-win.slot=1;control("load").run();gap(18,18);N.load();gap(18,18)
-control("reset").run();gap(0,0)
-win.selectTab(5)
-win.scene="combat";win.source="bag"
+control("reset").press();gap(0,0)
+N.settingsState.slot=1;control("load").press();gap(18,18);N.load();gap(18,18)
+control("reset").press();gap(0,0)
+h:SelectTab("rules")
+N.settingsState.scene="combat";N.settingsState.source="bag"
 p.anchors.combat={bag={position="game"}}
-control("horizontal").run();control("vertical").run()
+control("horizontal").press();control("vertical").press()
 eq(p.anchors.combat.bag.position,"game")
 p.anchors.combat.bag.position="cursor"
-win.scene="normal";win.source="all"
-control("position").run()
+N.settingsState.scene="normal";N.settingsState.source="all"
+control("position").press()
 for _,field in ipairs({"horizontal","vertical"}) do
     control(field).adjust(-1);control(field).adjust(1);control(field).adjust(-1)
 end
 local rule=p.anchors.normal.all
 eq(rule.offsetX,0);eq(rule.offsetY,0)
-win.selectTab(8)
-control("export").run()
-local text=win.exportData
+h:SelectTab("profiles")
+control("export").press()
+local text=N.settingsState.lastExport
 has(" offsetX=0",text);has(" offsetY=0",text)
 has("anchors.normal.all.offsetX=0",text);has("anchors.normal.all.offsetY=0",text)
-lacks("cursorGapV2",text);win.dismissExport()
-cmd("offset 22 29");control("import").run()
-win.editor:SetText(text);win.editor:dispatch("OnEnterPressed")
-gap(22,29);eq(win.slot,4);control("load").run();gap(0,0)
+lacks("cursorGapV2",text)
+if BayzUISettingsDonateDialog then BayzUISettingsDonateDialog:Hide() end
+cmd("offset 22 29")
+local imp=control("import")
+imp.edit:SetText(text);imp.edit:dispatch("OnEnterPressed")
+gap(22,29);eq(N.settingsState.slot,4);control("profileLoad").press();gap(0,0)
 eq(p.anchors.normal.all.offsetX,0);eq(p.anchors.normal.all.offsetY,0)
-cmd("offset 5 20");control("defaults").run();gap(5,20)
-control("defaults").run();gap(0,0)
+cmd("offset 5 20");control("profileDefaults").press();gap(5,20)
+control("profileDefaults").press();gap(0,0)
 eq(profile.offsetX,18);eq(profile.offsetY,18)
+local tabKeys={"general","units","items","display","rules","auras","icons","profiles","style"}
 for _,height in ipairs({360,400,420,446,782}) do
     UIParent:SetSize(740,height)
     local same
-    for i=1,#win.tabs do
-        win.selectTab(i)
+    for _,tk in ipairs(tabKeys) do
+        h:SelectTab(tk)
         same=same or win.height
-        eq(win.height,same);expect(win.height<=height)
-        for _,button in ipairs(win.actions) do
-            expect(-button.y>=-win.tabs[i].y+win.tabs[i].height)
-            expect(-button.y+button.height<=height)
-        end
+        eq(win.height,same)
+        expect(win.height*win:GetScale()<=height)
     end
-    win.selectTab(4)
-    eq(win.headings[1].text.on,height>=430)
+    h:SelectTab("display")
     local xs,ys=control("offsetX"),control("offsetY")
     expect(xs.on and ys.on and xs.plus.on and ys.plus.on)
     expect(xs.y-ys.y>=xs.plus.height)

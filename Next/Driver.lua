@@ -4,6 +4,8 @@ local root=CreateFrame("Frame")
 local pump=CreateFrame("Frame")
 pump:Hide()
 N.pump=pump
+N.bagRev=N.bagRev or 0
+N.itemInfoRev=N.itemInfoRev or 0
 local tip=GameTooltip
 local queuedNPC,waitingNPC,nameDeadline
 local chat=setmetatable({},{__mode="k"})
@@ -79,6 +81,7 @@ local function bagEnd(s,reason)
 end
 function N.abort(reason)
     queuedNPC,waitingNPC,nameDeadline=nil,nil,nil
+    if N.invalidateAuctionScope then N.invalidateAuctionScope() end
     local s=N.active
     bagEnd(s,reason)
     if s and N.purgeGuildNotes then N.purgeGuildNotes(s) end
@@ -108,8 +111,16 @@ local function unsupported()
         local s=N.active
         if not s or s.getter~="GetBagItem" then return true end
         if not s.sale then
-            local _,_,_,_,_,_,_,_,_,_,amount=ask(_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info,s.link or s.id)
-            if not num(amount) or amount<=0 then return true end
+            local amount=num(s.sell)
+            if not amount then
+                local _,_,_,_,_,_,_,_,_,_,v=ask(_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info,s.link or s.id)
+                amount=num(v)
+            end
+            if not amount then
+                local _,_,_,_,_,_,_,_,_,_,v=ask(C_Item and C_Item.GetItemInfo or GetItemInfo,s.link or s.id)
+                amount=num(v)
+            end
+            if not amount or amount<=0 then return true end
             s.sale=true;N.dirty=true
         end
     elseif N.active and N.active.sale then
@@ -757,8 +768,9 @@ local function tick()
         decorate()
         return
     end
-    if not s.dungeonHover and s.claimed and ask(tip.GetAlpha,tip)~=0 then
-        if ask(tip.GetAlpha,tip)~=1 or not claim(s) then native();return end
+    if not s.dungeonHover and s.claimed then
+        local alpha=ask(tip.GetAlpha,tip)
+        if alpha~=0 and (alpha~=1 or not claim(s)) then native();return end
     end
     s.awaitBag=nil
     if s.waitingCursor then
@@ -1016,10 +1028,22 @@ chatRetry:SetScript("OnUpdate",function(self)
     local ok,done=pcall(openChat,want)
     if not ok or done~=nil then chatWant=nil;self:Hide() end
 end)
+local function dismissChat(frame)
+    if chatWant and chatWant.frame==frame then
+        chatWant=nil;chatRetry:Hide()
+    end
+    if N.chatOwner==frame then
+        N.chatOwner,N.chatLinkText=nil,nil
+        if mutable() and ask(tip.GetOwner,tip)==frame then tip:Hide() end
+    end
+end
 local function enter(frame,link)
     if N.prefs.disabled or not N.prefs.chat or not str(link) or not mutable() or not writable(frame) then return end
     local tag=link:match("^(%a+):")
-    if not tag or not chatLinks[tag:lower()] or #link>2048 then return end
+    if not tag or not chatLinks[tag:lower()] or #link>2048 then
+        dismissChat(frame)
+        return
+    end
     local want={frame=frame,link=link,deadline=GetTime()+.5}
     chatWant=nil;chatRetry:Hide()
     if openChat(want)==nil then chatWant=want;chatRetry:Show() end
@@ -1202,11 +1226,14 @@ watchModes=function(on)
         end
     end
 end
+local allSignals={}
+for i=1,#unitSignals do allSignals[#allSignals+1]=unitSignals[i] end
+for i=1,#signals do allSignals[#allSignals+1]=signals[i] end
 local function monitor(on)
     if on==N.monitoring then return end
     N.monitoring=on
     local fn=on and root.RegisterEvent or root.UnregisterEvent
-    for _,group in ipairs({unitSignals,signals}) do for _,k in ipairs(group) do pcall(fn,root,k) end end
+    for i=1,#allSignals do pcall(fn,root,allSignals[i]) end
     watchModes(on and N.active and N.active.specialModes or false)
 end
 pump:HookScript("OnShow",function() monitor(true) end)
@@ -1258,6 +1285,7 @@ local function receive(event,arg,baseID)
     end
     if event=="PLAYER_LOGIN" then
         boot();N.connect();bindChats();hookSurfaces()
+        if N.invalidateAuctionScope then N.invalidateAuctionScope() end
         if type(FCF_OpenTemporaryWindow)=="function" then
             pcall(hooksecurefunc,"FCF_OpenTemporaryWindow",function() N.safe(bindChats) end)
         end
@@ -1287,6 +1315,7 @@ local function receive(event,arg,baseID)
         unstyle();unitFill=nil
         N.abort();N.stopMarket();return
     end
+    if event=="PLAYER_ENTERING_WORLD" and N.invalidateAuctionScope then N.invalidateAuctionScope() end
     if event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD"
         or event=="ZONE_CHANGED_NEW_AREA" then
         for win,context in pairs(secondary) do N.nativeCursor(win,context) end
@@ -1379,6 +1408,7 @@ local function receive(event,arg,baseID)
         elseif event~="ACTIONBAR_UPDATE_COOLDOWN" or (kind~="petaction" and
             not (kind=="spell" and s.getter=="GetAction")) then return end
     elseif event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
+        N.itemInfoRev=(N.itemInfoRev or 0)+1
         local id=num(arg)
         if kind=="unit" then
             if id and s.missingGear and s.missingGear[id] then
@@ -1399,6 +1429,7 @@ local function receive(event,arg,baseID)
             return
         end
         s.eventSpell=nil
+        s._inspectKey=nil
 
         if s.parked and s.place and (s.wornPending or not s.compareRows) and not s.refilled then
             s.equipment=true;s.refilled=true
@@ -1454,8 +1485,10 @@ local function receive(event,arg,baseID)
     elseif event=="ACHIEVEMENT_EARNED" then
         if kind~="achievement" or (num(arg) and arg~=s.id) then return end
     elseif event=="BAG_UPDATE_DELAYED" then
+        N.bagRev=(N.bagRev or 0)+1
         if kind~="item" then return end
         s.facts=nil;s.linkRetry=nil
+        s._stockInit,s._bagCount,s._mktInit=nil,nil,nil
     elseif event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" then
         if kind~="quest" then return end
     else return end

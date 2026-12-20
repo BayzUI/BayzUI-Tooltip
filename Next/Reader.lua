@@ -1,19 +1,10 @@
 local _,N=...
 local T,ask=N.text,N.ask
-local page,settings
+local page,settingsWin
 local focus,section,detached
 
-local displayOrder={1,2,3,4,12,13,5,6,7,8,9,10,11,14}
-local function advance(win,delta)
-    if win==settings and win.tab==4 then
-        for i,id in ipairs(displayOrder) do
-            if id==focus then return displayOrder[(i-1+delta)%#displayOrder+1] end
-        end
-    end
-    return focus+delta
-end
 local function setFocus(win,i)
-    if not win then return end
+    if not win or not win.actions or #win.actions==0 then return end
     local n=#win.actions
     focus=(i-1)%n+1
     for j,b in ipairs(win.actions) do
@@ -22,32 +13,15 @@ local function setFocus(win,i)
         elseif b.selected:IsShown() then b.selected:Hide() end
     end
 end
-local function inputBlocked(win)
-    local editor=ask(GetCurrentKeyBoardFocus)
-    if editor and editor==win.editor and (win.editing or win.exportData) then return false end
-    return editor or ask(EditBoxHasFocus)
+local function inputBlocked()
+    return ask(GetCurrentKeyBoardFocus) or ask(EditBoxHasFocus)
 end
 local function pad(win,key)
-    if N.combat() or detached or section~=win or not win:IsShown() or not focus or inputBlocked(win) then return end
+    if N.combat() or detached or section~=win or not win:IsShown() or not focus or inputBlocked() then return end
     if ask(BayzUI_GamePad and BayzUI_GamePad.GameHasFocus) then return end
-    if win==settings then
-        if win.exportData or win.editing then
-            if key=="PAD2" or key=="PADBACK" or key=="PADSOCIAL" then win.dismissExport() end
-            return
-        end
-        if key=="PADLSHOULDER" or key=="PADRSHOULDER" then
-            win.selectTab(win.tab+(key=="PADLSHOULDER" and -1 or 1))
-            return
-        end
-        local control=win.actions[focus]
-        if control and control.adjust and (key=="PADDLEFT" or key=="PADDRIGHT") then
-            control.adjust(key=="PADDLEFT" and -1 or 1)
-            return
-        end
-    end
     if key=="PAD2" or key=="PADBACK" or key=="PADSOCIAL" then win:Hide()
-    elseif key=="PADDUP" or key=="PADDLEFT" then setFocus(win,advance(win,-1))
-    elseif key=="PADDDOWN" or key=="PADDRIGHT" then setFocus(win,advance(win,1))
+    elseif key=="PADDUP" or key=="PADDLEFT" then setFocus(win,focus-1)
+    elseif key=="PADDDOWN" or key=="PADDRIGHT" then setFocus(win,focus+1)
     elseif key=="PAD1" and focus then win.actions[focus].run()
     elseif win==page and (key=="PADLSHOULDER" or key=="PADRSHOULDER") then
         page.move(key=="PADLSHOULDER" and -1 or 1)
@@ -64,7 +38,7 @@ function N.padFocus(event,arg)
     local active=win:IsShown() and not detached and not N.combat()
     if ask(C_CVar and C_CVar.GetCVarBool or GetCVarBool,"GamePadEnable")==false then active=false end
     if N.ask(BayzUI_GamePad and BayzUI_GamePad.GameHasFocus) then active=false end
-    if inputBlocked(win) then active=false end
+    if inputBlocked() then active=false end
     if win.EnableGamePadButton then pcall(win.EnableGamePadButton,win,active) end
     if not active then
         focus=nil
@@ -75,6 +49,8 @@ local function tint(parent,layer)
     return parent:CreateTexture(nil,layer or "BACKGROUND")
 end
 local media="Interface\\AddOns\\BayzUI-Tooltip\\Libs\\BayzUISkin\\Media\\"
+local iconPath="Interface\\AddOns\\BayzUI-Tooltip\\Media\\Icon"
+local accentColor={163/255,224/255,97/255}
 local function anchor(t,parent,x,y,w,h)
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
@@ -102,6 +78,33 @@ local function outline(font)
         end
     end
 end
+local readerRefontBound,gameEntryHandle,pages
+local function refontReader()
+    if page then
+        if page.header then outline(page.header) end
+        if page.dismiss and page.dismiss.label then outline(page.dismiss.label) end
+        for _,b in ipairs(page.actions or {}) do
+            if b.label then outline(b.label) end
+        end
+        if page:IsShown() and page.data and pages then
+            local w=page.innerWidth and (page.innerWidth+34) or math.min(476,UIParent:GetWidth()-24)
+            local h=math.min(500,UIParent:GetHeight()-28)
+            local idx=page.index or 1
+            page.pages=pages(page,page.data,w-56,h-164)
+            page.index=math.max(1,math.min(#page.pages,idx))
+            page.move(0)
+        end
+    end
+    if gameEntryHandle and gameEntryHandle.Refresh then gameEntryHandle.Refresh() end
+end
+local function bindReaderRefont()
+    if readerRefontBound then return end
+    local lib=rawget(_G,"BayzUILook")
+    if type(lib)=="table" and type(lib.OnRefont)=="function" then
+        readerRefontBound=true
+        lib.OnRefont("BayzUI-Tooltip-Reader",refontReader)
+    end
+end
 
 local function clipped(parent,layer)
     return {corner=art(parent,layer,"cut10-tl"),body=tint(parent,layer),foot=tint(parent,layer)}
@@ -117,12 +120,12 @@ local function card(parent)
         shine=art(parent,"ARTWORK","bevel"),stripes=art(parent,"ARTWORK","stripes",true)}
 end
 
-local function placeCard(c,parent,x,y,w,h,tab,active)
+local function placeCard(c,parent,x,y,w,h,active)
     local rr,rg,rb=.204,.298,.357
     local fr,fg,fb=.114,.157,.192
     if active then
-        rr,rg,rb=163/255,224/255,97/255
-        fr,fg,fb=.10+(163/255)*.15,.14+(224/255)*.15,.18+(97/255)*.15
+        rr,rg,rb=accentColor[1],accentColor[2],accentColor[3]
+        fr,fg,fb=.10+rr*.15,.14+rg*.15,.18+rb*.15
     end
     panelFace(c.rim,parent,x,y,w,h,rr,rg,rb)
     panelFace(c.face,parent,x+1,y+1,w-2,h-2,fr,fg,fb)
@@ -143,7 +146,7 @@ local function surface(parent)
     return b
 end
 
-local tones={
+local btnTones={
     steel={.220,.318,.380,.125,.173,.212,.086,.125,.157},
     orange={.898,.690,.290,.212,.165,.094,.141,.110,.063},
     green={163/255,224/255,97/255,.114,.192,.122,.075,.133,.082},
@@ -152,31 +155,6 @@ local tones={
 local function frameButton(b,w,h,tone)
     b:SetSize(w,h)
     b.label:SetTextColor(1,1,1)
-    if tone=="inset" then
-        b.selected:SetDrawLayer("ARTWORK",3)
-        return
-    end
-    if tone=="tab" or tone=="active" then
-        b.plate=b.plate or card(b)
-        placeCard(b.plate,b,0,0,w,h,true,tone=="active")
-        b.selected:SetColorTexture(.973,.647,.11,tone=="active" and 0 or .14)
-        if tone=="tab" then
-            b.label:SetTextColor(.85,.89,.97)
-            if b.underline then b.underline:Hide() end
-        else
-            b.label:SetTextColor(1,.92,.64)
-            if not b.underline then
-                b.underline=tint(b,"ARTWORK")
-                b.underline:SetColorTexture(1,.79,.32,1)
-                b.underline:SetPoint("BOTTOMLEFT",b,"BOTTOMLEFT",8,3)
-                b.underline:SetPoint("BOTTOMRIGHT",b,"BOTTOMRIGHT",-8,3)
-                b.underline:SetHeight(3)
-            end
-            b.underline:Show()
-        end
-        outline(b.label)
-        return
-    end
     if not b.rim then
         b.rim,b.face,b.top,b.depth=tint(b),tint(b,"BORDER"),tint(b,"BORDER"),tint(b,"BORDER")
         b.gloss=art(b,"ARTWORK","bevel")
@@ -184,7 +162,7 @@ local function frameButton(b,w,h,tone)
         b.selected:SetColorTexture(1,.98,.8,.2)
         outline(b.label)
     end
-    local c=tones[tone] or tones.steel
+    local c=btnTones[tone] or btnTones.steel
     fill(b.rim,b,0,0,w,h,c[1],c[2],c[3])
     fill(b.face,b,1,1,w-2,h-2,c[4],c[5],c[6])
     b.top:Hide()
@@ -196,8 +174,8 @@ local function smallButton(parent,text,x,y,fn,tone)
     frameButton(b,26,26,tone)
     b:SetPoint("RIGHT",parent,"RIGHT",x,y)
     b.label:SetText(text)
-    local symbol=text=="X" and "close" or text=="+" and "add" or text=="−" and "minus"
-    local look=N.BzLook
+    local symbol=text=="X" and "close" or text=="+" and "add" or nil
+    local look=rawget(_G,"BayzUILook") or N.BzLook
     if symbol and look and look.ControlIcon then look.ControlIcon(b,symbol,14,b.label,true) end
     b:SetScript("OnEnter",function() b.selected:Show() end)
     b:SetScript("OnLeave",function() b.selected:Hide() end)
@@ -212,10 +190,9 @@ end
 local function placeTooltipLauncher(btn,x,y)
     if not btn or btn.dragging then return end
     local gp=rawget(_G,"BayzUI_GamePad")
-    btn:SetScale(1)
     btn:ClearAllPoints()
-    local uiW=(UIParent and UIParent:GetWidth()) or 1920
-    local uiH=(UIParent and UIParent:GetHeight()) or 1080
+    local uiW=(UIParent and N.num(ask(UIParent.GetWidth,UIParent))) or 1920
+    local uiH=(UIParent and N.num(ask(UIParent.GetHeight,UIParent))) or 1080
     if uiW<100 then uiW=1920 end
     if uiH<100 then uiH=1080 end
     if type(x)=="number" and type(y)=="number" then
@@ -252,7 +229,6 @@ function N.syncLauncher()
     if not launcher then
         launcher=CreateFrame("Button","BayzUIReadoutMinimap",UIParent)
         launcher:SetSize(36,36)
-        launcher:SetScale(1)
         launcher:SetFrameStrata("MEDIUM")
         launcher:SetFrameLevel(20)
         launcher:SetClampedToScreen(true)
@@ -261,13 +237,15 @@ function N.syncLauncher()
         launcher:RegisterForClicks("LeftButtonUp","RightButtonUp")
         launcher:RegisterForDrag("LeftButton")
         local ic=launcher:CreateTexture(nil,"ARTWORK")
-        ic:SetTexture("Interface\\AddOns\\BayzUI-Tooltip\\Media\\Icon")
+        ic:SetTexture(iconPath)
         ic:SetAllPoints()
+        launcher.icon=ic
         local hl=launcher:CreateTexture(nil,"HIGHLIGHT")
-        hl:SetTexture("Interface\\AddOns\\BayzUI-Tooltip\\Media\\Icon")
+        hl:SetTexture(iconPath)
         hl:SetAllPoints()
         hl:SetBlendMode("ADD")
         hl:SetAlpha(0.35)
+        launcher.hl=hl
         local gp=rawget(_G,"BayzUI_GamePad")
         if gp and gp.RegisterLauncher then
             gp.RegisterLauncher(launcher,7,{
@@ -284,28 +262,30 @@ function N.syncLauncher()
             local g=rawget(_G,"BayzUI_GamePad")
             if g and g.EndLauncherDrag then g.EndLauncherDrag(self) end
         end)
-        launcher:SetScript("OnHide",function(self)
-            if not self.dragging then return end
-            local g=rawget(_G,"BayzUI_GamePad")
-            if g and g.EndLauncherDrag then g.EndLauncherDrag(self) end
+        launcher:HookScript("OnHide",function(self)
+            if self.dragging or self.moving then
+                local g=rawget(_G,"BayzUI_GamePad")
+                if g and g.EndLauncherDrag then g.EndLauncherDrag(self) end
+            end
+            if GameTooltip and ((GameTooltip.IsOwned and GameTooltip:IsOwned(self)) or (GameTooltip.GetOwner and GameTooltip:GetOwner()==self)) then GameTooltip:Hide() end
         end)
         launcher:SetScript("OnEnter",function(self)
             if self.dragging or not GameTooltip then return end
             local cx=self:GetCenter() or 0
-            local sw=(UIParent and UIParent:GetWidth()) or 1920
+            local sw=(UIParent and N.num(ask(UIParent.GetWidth,UIParent))) or 1920
             GameTooltip:SetOwner(self,cx<(sw*0.5) and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
-            GameTooltip:SetText("BayzUI - Tooltip",163/255,224/255,97/255)
+            GameTooltip:SetText("BayzUI - Tooltip",accentColor[1],accentColor[2],accentColor[3])
             GameTooltip:AddLine(T("좌클릭: 툴팁 설정 열기 (/bzt)","Left-Click: Open settings (/bzt)"),.93,.96,.98,true)
             GameTooltip:AddLine(T("우클릭: 아이콘 위치 초기화","Right-Click: Reset icon position"),.78,.82,.90,true)
             GameTooltip:AddLine(T("드래그: 위치 이동","Drag: Move icon"),.78,.82,.90,true)
             GameTooltip:Show()
         end)
         launcher:SetScript("OnLeave",function(self)
-            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            if GameTooltip and ((GameTooltip.IsOwned and GameTooltip:IsOwned(self)) or (GameTooltip.GetOwner and GameTooltip:GetOwner()==self)) then GameTooltip:Hide() end
         end)
         launcher:SetScript("OnClick",function(self,key)
             if self.dragging then return end
-            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            if GameTooltip and ((GameTooltip.IsOwned and GameTooltip:IsOwned(self)) or (GameTooltip.GetOwner and GameTooltip:GetOwner()==self)) then GameTooltip:Hide() end
             if key=="RightButton" then
                 saveLauncher(nil,nil)
                 self:PlaceLauncher(nil,nil)
@@ -316,8 +296,8 @@ function N.syncLauncher()
     launcher:Show()
 end
 
-local gameEntryHandle
 function N.syncGameEntry()
+    bindReaderRefont()
     if gameEntryHandle then
         if gameEntryHandle.Refresh then gameEntryHandle.Refresh() end
         return
@@ -325,10 +305,11 @@ function N.syncGameEntry()
     local lib=rawget(_G,"BayzUISettings")
     if type(lib)=="table" and type(lib.RegisterCanvas)=="function" then
         gameEntryHandle=lib.RegisterCanvas({
+            addon="BayzUI-Tooltip",
             name="BayzUI - Tooltip",
             frameName="BayzUITooltipOptionsPanel",
-            icon="Interface\\AddOns\\BayzUI-Tooltip\\Media\\Icon",
-            accent={163/255,224/255,97/255},
+            icon=iconPath,
+            accent=accentColor,
             command="/bzt",
             text=T,
             desc={"아이템·유닛·주문 툴팁에 보일 정보와 위치, 모양을 정합니다.",
@@ -342,16 +323,12 @@ function N.syncGameEntry()
         end
     end
 end
-local function stopExport(win)
-    if not win.exportData and not win.editing then return end
-    win.exportData,win.editing=nil,nil
-    ask(win.editor.ClearFocus,win.editor)
-    win.editor:SetText("")
-    win.editor:Hide()
-end
+
 local function dialog(name,header)
+    bindReaderRefont()
     local win=N.window(name,true)
-    if BayzUILook and BayzUILook.WindowRim then BayzUILook.WindowRim(win,{163/255,224/255,97/255}) end
+    local look=rawget(_G,"BayzUILook")
+    if look and look.WindowRim then look.WindowRim(win,accentColor) end
     win:SetClampedToScreen(true)
     win:SetMovable(true)
     win:RegisterForDrag("LeftButton")
@@ -363,12 +340,12 @@ local function dialog(name,header)
     win.chip=art(win,"ARTWORK","fade")
     win.chip:Hide()
     win.brand=tint(win,"OVERLAY")
-    win.brand:SetTexture("Interface\\AddOns\\BayzUI-Tooltip\\Media\\Icon")
+    win.brand:SetTexture(iconPath)
     win.brand:SetSize(36,36)
     win.brand:SetPoint("TOPLEFT",win,"TOPLEFT",17,-12)
     win.header=N.label(win,"GameFontNormalLarge")
     win.header:SetPoint("TOPLEFT",win,"TOPLEFT",65,-12)
-    win.header:SetTextColor(.30+(163/255)*.70,.30+(224/255)*.70,.30+(97/255)*.70)
+    win.header:SetTextColor(.30+accentColor[1]*.70,.30+accentColor[2]*.70,.30+accentColor[3]*.70)
     outline(win.header)
     win.header:SetText(header)
     win.subtitle=N.label(win,"GameFontHighlightSmall")
@@ -377,11 +354,11 @@ local function dialog(name,header)
     win.dismiss:ClearAllPoints()
     win.dismiss:SetPoint("TOPRIGHT",win,"TOPRIGHT",-17,-17)
     win:SetScript("OnShow",function(self)
+        if settingsWin and settingsWin:IsOpen() then settingsWin:Close() end
         if section and section~=self then section:Hide() end
         section=self;focus=nil;N.padFocus()
     end)
     win:SetScript("OnHide",function(self)
-        stopExport(self)
         self.confirm,self.notice=nil,nil
         N.padFocus()
         if section==self then section=nil;focus=nil end
@@ -424,7 +401,7 @@ local function reader()
         p.index=math.max(1,math.min(#p.pages,p.index+delta))
         p.text:SetText(p.pages[p.index])
         for i=1,2 do
-            local active = (i==1 and p.index>1) or (i==2 and p.index<#p.pages)
+            local active=(i==1 and p.index>1) or (i==2 and p.index<#p.pages)
             local b=p.actions[i]
             if b.SetEnabled then b:SetEnabled(active) end
             b:SetAlpha(active and 1 or .45)
@@ -440,7 +417,7 @@ local function reader()
     return p
 end
 
-local function pages(p,rows,w,h)
+pages=function(p,rows,w,h)
     local parts={}
     local block=""
     local function height(text)
@@ -485,7 +462,7 @@ function N.openText(rows)
     for i,b in ipairs(page.actions) do
         locate(b,15+(i-1)*(w-22)/3,h-46,(w-22)/3-8,captions[i],32,i==3 and "green" or "steel")
     end
-    local look=N.BzLook
+    local look=rawget(_G,"BayzUILook") or N.BzLook
     if look and look.ControlIcon then
         for i,key in ipairs({"left","right","close"}) do
             local b=page.actions[i]
@@ -495,7 +472,6 @@ function N.openText(rows)
     page:Show()
 end
 local function readerRows(s)
-
     local copy={body=s.body,data=s.data,external=s.external,providerRows=s.providerRows,
         owner=s.owner,tip=s.tip,opts=s.opts}
     for key,value in pairs(s) do
@@ -530,59 +506,40 @@ function N.api.OpenDetails()
     return true
 end
 
-local groups={
-    {ko="기본",en="General"},
-    {ko="유닛",en="Units",
-        {"hideGuild","길드와 계급","Guild and rank"},
-        {"hideTalent","특성과 투자 포인트","Talents and points"},
-        {"partyInspect","파티·공격대만 조회","Inspect group only"},
-        {"hideHealth","생명력","Health"},
-        {"hidePower","마나와 자원","Mana and power"},
-        {"hideCast","시전 진행도","Cast progress"},
-        {"hideStatus","상태와 징표","Status and marks"},
-        {"hideBuffs","버프","Buffs"},
-        {"hideDebuffs","디버프","Debuffs"},
-        {"ownAuras","내가 건 효과만","My effects only"},
-        {"hideTargetedBy","이 유닛을 선택한 파티원","Targeted by group"},
-        {"showSpeed","첫 화면에 이동 속도","Speed on main card"}},
-    {ko="아이템",en="Items",
-        {"hideIcon","아이템·주문 아이콘","Item and spell icons"},
-        {"hideItemLevel","아이템 레벨","Item level"},
-        {"hideOwned","보유 수량","Owned quantity"},
-        {"hideStack","겹침 한도","Stack limit"},
-        {"hideSource","획득처","Sources"},
-        {"hidePrices","가격과 시세","Prices"},
-        {"hideCaster","효과 시전자","Aura caster"},
-        {"showIDs","첫 화면에 ID","IDs on main card"}},
-    {ko="위치·제한",en="Display",
-        {"offsetX","마우스 가로 간격","Horizontal offset","step"},
-        {"offsetY","마우스 세로 간격","Vertical offset","step"},
-        {"hideInCombat","전투 중 숨김","Hide in combat","filter"},
-        {"hideInInstance","인스턴스에서 숨김","Hide in instances","filter"},
-        {"cursor","마우스 따라가기","Follow cursor","cursor"},
-        {"reset","간격 기본값 복원","Reset offsets","reset"},
-        {"slot","프로필 선택","Profile slot","profile"},
-        {"save","현재 설정 저장","Save current settings","profile"},
-        {"load","선택한 프로필 적용","Load selected profile","profile"},
-        {"copy","저장한 설정 복사","Copy saved profile","profile"},
-        {"defaults","현재 툴팁 설정 초기화","Reset current tooltip settings","profile"},
-        {"hideAlways","항상 숨김","Always hide","filter"},
-        {"hideInInstanceCombat","인스턴스 전투 중 숨김","Hide in instance combat","filter"}},
-    {ko="상황별",en="Rules",
-        {"scene","적용 상황","Situation","rule"},
-        {"source","툴팁 출처","Source","rule"},
-        {"ruleEnabled","위치 규칙 사용","Use placement rule","rule"},
-        {"position","위치 방식","Placement","rule"},
-        {"point","배치 기준점","Anchor point","rule"},
-        {"horizontal","가로 위치·간격","Horizontal","rule"},
-        {"vertical","세로 위치·간격","Vertical","rule"},
-        {"resetRule","이 위치 규칙 지우기","Clear placement","rule"},
-        {"hideKind","숨길 유형 선택","Choose type","rule"},
-        {"toggleKind","선택 유형 숨김","Hide this type","rule"},
-        {"clearHidden","이 상황의 추가 숨김 해제","Clear extra filters","rule"},
+-- ============================================================================
+-- Preference Metadata, Restoration, Rules & Profile Logic
+-- ============================================================================
+
+local unitToggleSpecs={
+    {"hideGuild","길드와 계급","Guild and rank"},
+    {"hideTalent","특성과 투자 포인트","Talents and points"},
+    {"partyInspect","파티·공격대만 조회","Inspect group only"},
+    {"hideHealth","생명력","Health"},
+    {"hidePower","마나와 자원","Mana and power"},
+    {"hideCast","시전 진행도","Cast progress"},
+    {"hideStatus","상태와 징표","Status and marks"},
+    {"hideBuffs","버프","Buffs"},
+    {"hideDebuffs","디버프","Debuffs"},
+    {"ownAuras","내가 건 효과만","My effects only"},
+    {"hideTargetedBy","이 유닛을 선택한 파티원","Targeted by group"},
+    {"showSpeed","첫 화면에 이동 속도","Speed on main card"},
+}
+local itemToggleSpecs={
+    {"hideIcon","아이템·주문 아이콘","Item and spell icons"},
+    {"hideItemLevel","아이템 레벨","Item level"},
+    {"hideOwned","보유 수량","Owned quantity"},
+    {"hideStack","겹침 한도","Stack limit"},
+    {"hideSource","획득처","Sources"},
+    {"hidePrices","가격과 시세","Prices"},
+    {"hideCaster","효과 시전자","Aura caster"},
+    {"showIDs","첫 화면에 ID","IDs on main card"},
+}
+local featureGroups={
+    {
         {"revealKey","숨김 일시 해제","Show while held","choice"},
-        {"airborneOnly","하늘비행은 비행 중에만","Only while airborne"}},
-    {ko="효과·점수",en="Auras",
+        {"airborneOnly","하늘비행은 비행 중에만","Only while airborne"},
+    },
+    {
         {"auraRows","효과 줄 수","Aura rows","choice"},
         {"auraSize","효과 아이콘 크기","Aura size","choice"},
         {"auraGap","아이콘 사이 간격","Aura gap","choice"},
@@ -591,8 +548,9 @@ local groups={
         {"auraOffset","자원바와 간격 조정","Aura offset","choice"},
         {"gearScore","장비 점수 방식","Gear score","choice"},
         {"noGearColor","장비 점수 단색 표시","Plain gear values"},
-        {"mountMissingOnly","미수집 탈것만 획득처","Missing mounts only"}},
-    {ko="아이콘",en="Icons",
+        {"mountMissingOnly","미수집 탈것만 획득처","Missing mounts only"},
+    },
+    {
         {"iconMode","아이콘 조건","Show icon","choice"},
         {"iconSize","아이콘 크기","Icon size","choice"},
         {"iconSide","제목 옆 위치","Title side","choice"},
@@ -601,19 +559,10 @@ local groups={
         {"noIconBorder","테두리 제거","No border"},
         {"noIconCount","아이콘 숫자 제거","No stack count"},
         {"stockView","보유 수량 구분","Item counts","choice"},
-        {"stockOnShift","Shift를 누를 때만 수량 표시","Count only with Shift"}},
-    {ko="프로필",en="Profiles",
-        {"slot","프로필 선택","Profile","profile"},
-        {"create","새 이름으로 저장","Save as new","edit"},
-        {"rename","사용자 프로필 이름 변경","Rename custom profile","edit"},
-        {"save","현재 설정 저장","Save current","profile"},
-        {"load","선택한 설정 적용","Apply selected","profile"},
-        {"copy","다음 칸에 복사","Copy into next","profile"},
-        {"export","현재 설정 내보내기","Export current","export"},
-        {"import","문자열 가져오기","Import text","edit"},
-        {"defaults","현재 설정 초기화","Reset current","profile"}},
-    {ko="꾸미기",en="Style"},
+        {"stockOnShift","Shift를 누를 때만 수량 표시","Count only with Shift"},
+    },
 }
+
 local choices={
     scene={{"normal","평소","Normal"},{"combat","전투","Combat"},{"instance","인스턴스","Instance"},{"instanceCombat","인스턴스 전투","Instance fight"}},
     source={{"all","모든 출처","All"},{"worldUnit","필드 유닛","World units"},{"frameUnit","유닛 프레임","Unit frames"},{"bag","가방","Bags"},{"actionBar","행동 단축바","Action bar"},{"expBar","경험치바","XP bar"},{"worldTip","필드 기타","World extras"},{"frameTip","UI 기타","UI extras"},{"other","기타","Other"},{"chat","채팅 링크","Chat links"}},
@@ -627,21 +576,21 @@ local choices={
     stockView={{"both","가방과 은행","Bags & bank"},{"bag","가방만","Bags only"},{"bank","은행만","Bank only"}},
     iconMode={{"always","항상","Always"},{"smart","중복 방지","Smart"},{"stack","여러 개일 때","Stacks only"}},
     iconSide={{"left","왼쪽","Left"},{"right","오른쪽","Right"}},
-    hideKind={{"item","아이템","Items"},{"unit","모든 유닛","Units"},{"spell","주문","Spells"}}
+    hideKind={{"item","아이템","Items"},{"unit","모든 유닛","Units"},{"spell","주문","Spells"}},
 }
 for i=2,#choices.source do table.insert(choices.hideKind,choices.source[i]) end
 table.insert(choices.hideKind,choices.source[1])
-
 table.insert(choices.scene,{"challenge","도전 모드","Challenge"})
 table.insert(choices.scene,{"challengeCombat","도전 중 전투","Challenge fight"})
 table.insert(choices.scene,{"skyriding","활공 가능 상태","Gliding"})
+
 local limits={auraOffset={0,12,0},auraRows={1,3,1},auraSize={12,28,17},auraGap={0,8,2},
     iconSize={12,30,15},iconGap={2,12,4},iconY={-3,3,0}}
 
 local designs={}
 local design
 local function group(ko,en)
-    design={ko=ko,en=en,{"category","편집 항목","Edit section","category"}}
+    design={ko=ko,en=en}
     designs[#designs+1]=design
 end
 local function option(key,ko,en,values)
@@ -652,26 +601,28 @@ local function option(key,ko,en,values)
     end
     design[#design+1]={key,ko,en,values and "choice" or nil}
 end
-local tones={{"auto","자동","Auto"},{"sky","하늘","Sky"},{"mint","민트","Mint"},{"sage","연두","Sage"},
+local colorTones={{"auto","자동","Auto"},{"sky","하늘","Sky"},{"mint","민트","Mint"},{"sage","연두","Sage"},
     {"amber","호박","Amber"},{"rose","장미","Rose"},{"lilac","연보라","Lilac"},{"slate","청회색","Slate"},{"pearl","진주","Pearl"}}
-local normal={"auto","자동","Auto"}
-local plain={"plain","흰색","White"}
+local normalChoice={"auto","자동","Auto"}
+local plainChoice={"plain","흰색","White"}
 local byClass={"class","직업","Class"}
 local byReact={"reaction","평판","Reaction"}
-local gold={"gold","금색","Gold"}
-local visibility={normal,{"show","표시","Show"},{"hide","숨김","Hide"}}
+local goldChoice={"gold","금색","Gold"}
+local visibility={normalChoice,{"show","표시","Show"},{"hide","숨김","Hide"}}
+
 group("이름·길드","Identity")
 option("nameType","이름 형식","Unit name",{{"native","기본","Original"},{"short","이름만","Short"},{"realm","서버 포함","Realm"},{"title","칭호 포함","Title"},{"rp","역할극 이름","Roleplay"}})
-option("nameTint","이름 색상","Name colour",{normal,plain,byClass,byReact,gold})
+option("nameTint","이름 색상","Name colour",{normalChoice,plainChoice,byClass,byReact,goldChoice})
 option("targetYouText","나를 대상 지정","Target is me",{{"both","나와 이름","Both"},{"you","나","Me"},{"name","이름","Name"}})
 option("guildRankFormat","길드 계급","Guild rank",{{"plain","기본","Default"},{"bracket","괄호","Brackets"},{"hidden","숨김","Hidden"},{"both","이름·등급","Both"},{"level","등급","Level"}})
-option("guildTint","길드 색상","Guild colour",{normal,plain,byReact,gold})
+option("guildTint","길드 색상","Guild colour",{normalChoice,plainChoice,byReact,goldChoice})
 option("sameGuildTint","우리 길드 색상","Our guild","guildTint")
 option("keepClassText","직업 글자 표시","Show class text")
-option("raceTint","종족 색상","Race colour",{normal,plain,byClass,gold})
-option("levelTint","레벨 색상","Level colour",{normal,plain,{"difficulty","난이도","Difficulty"},gold})
+option("raceTint","종족 색상","Race colour",{normalChoice,plainChoice,byClass,goldChoice})
+option("levelTint","레벨 색상","Level colour",{normalChoice,plainChoice,{"difficulty","난이도","Difficulty"},goldChoice})
 option("factionText","진영 이름","Faction name",visibility)
-option("factionTint","진영 색상","Faction colour",{normal,plain,{"faction","진영","Faction"},gold})
+option("factionTint","진영 색상","Faction colour",{normalChoice,plainChoice,{"faction","진영","Faction"},goldChoice})
+
 group("유닛 아이콘","Unit icons")
 option("headerIconSize","아이콘 크기","Icon size",{12,20,17})
 option("headerIconMax","최대 아이콘 수","Max icons",{1,5,3})
@@ -684,22 +635,25 @@ option("hideRaceIcon","종족 아이콘","Race icon")
 option("hideFactionIcon","진영 아이콘","Faction icon")
 option("hideRaidIcon","공격대 징표","Raid icon")
 option("combatIcon","전투 아이콘","Combat icon")
+
 group("반응·특성","Reaction")
 option("reactionText","평판 문구","Reaction name",visibility)
 option("reactionTint","평판 색상","Reaction colour","guildTint")
 option("reactionIcon","평판 아이콘","Reaction icon")
-option("rankFormat","몬스터 분류","Classification", {normal,{"short","짧게","Short"},{"full","자세히","Full"},{"hidden","숨김","Hide"}})
+option("rankFormat","몬스터 분류","Classification",{normalChoice,{"short","짧게","Short"},{"full","자세히","Full"},{"hidden","숨김","Hide"}})
 option("talentFormat","특성 형식","Talent format",{{"both","이름·포인트","Both"},{"name","이름","Name"},{"points","포인트","Points"}})
 option("talentClassColor","특성에 직업 색상","Class-colour spec")
 option("hideDistantTalent","먼 대상 특성·장비 표시","Distant gear and talents")
-option("borderMode","유닛 테두리","Unit outline",{normal,byReact,byClass,{"plain","기본 스킨","Skin"}})
-option("borderTone","테두리 지정색","Fixed outline",tones)
+option("borderMode","유닛 테두리","Unit outline",{normalChoice,byReact,byClass,{"plain","기본 스킨","Skin"}})
+option("borderTone","테두리 지정색","Fixed outline",colorTones)
+
 group("직업 색상","Classes")
 for _,v in ipairs({{"DRUID","드루이드","Druid"},{"HUNTER","사냥꾼","Hunter"},{"MAGE","마법사","Mage"},
     {"PALADIN","성기사","Paladin"},{"PRIEST","사제","Priest"},{"ROGUE","도적","Rogue"},
     {"SHAMAN","주술사","Shaman"},{"WARLOCK","흑마법사","Warlock"},{"WARRIOR","전사","Warrior"}}) do
-    option("class"..v[1],v[2],v[3],tones)
+    option("class"..v[1],v[2],v[3],colorTones)
 end
+
 group("상태바","Bars")
 option("barHeight","체력바 높이","Health height",{4,10,8})
 option("barTexture","질감","Texture",{{"base","기본","Default"},{"flat","단색","Flat"},{"blizzard","블리자드","Blizzard"}})
@@ -707,25 +661,27 @@ option("barFont","숫자 글꼴","Bar font",{{"default","기본","Default"},{"no
 option("barOutline","글자 외곽선","Text outline",{{"outline","얇게","Thin"},{"none","없음","None"},{"thick","두껍게","Thick"}})
 option("barFontSize","숫자 크기","Number size",{9,12,10})
 option("flatHealthColor","공통 체력 색상","Uniform health")
-option("health","체력","Health",tones)
+option("health","체력","Health",colorTones)
 option("lowHealthPct","위험 기준 (%)","Warning (%)",{0,100,30})
-option("lowHealth","낮은 체력","Low health",tones)
-option("mana","마나","Mana",tones)
+option("lowHealth","낮은 체력","Low health",colorTones)
+option("mana","마나","Mana",colorTones)
+
 group("시전바","Cast bar")
 option("pinCastBar","시전바 자리 유지","Keep track")
 option("castSpark","진행점 표시","Show spark")
-option("spark","진행점","Spark",tones)
-option("cast","시전","Casting",tones)
-option("channel","정신 집중","Channelling",tones)
-if type(GetUnitEmpowerStageDuration)=="function" then option("charging","충전","Charging",tones) end
-option("success","시전 완료","Complete",tones)
-option("failed","시전 실패","Failed",tones)
+option("spark","진행점","Spark",colorTones)
+option("cast","시전","Casting",colorTones)
+option("channel","정신 집중","Channelling",colorTones)
+if type(GetUnitEmpowerStageDuration)=="function" then option("charging","충전","Charging",colorTones) end
+option("success","시전 완료","Complete",colorTones)
+option("failed","시전 실패","Failed",colorTones)
+
 group("배경·글꼴","Panel")
 option("panelFill","바탕","Background",{{"theme","스킨","Theme"},{"slate","청회색","Slate"},{"smoke","먹색","Smoke"},{"reaction","반응색","Reaction"},{"clear","투명","Clear"}})
 option("edgeSize","테두리 굵기","Edge thickness",{0,4,0})
 option("panelInset","안쪽 여백 조정","Inset",{-3,6,0})
 option("pixelEdges","픽셀 단위 테두리","Pixel edges")
-option("gradientTone","그라데이션 색상","Gradient",tones)
+option("gradientTone","그라데이션 색상","Gradient",colorTones)
 option("gradientHeight","그라데이션 높이","Gradient height",{0,120,0})
 option("fontFace","글꼴","Font",{{"default","기본","Default"},{"normal","일반","Normal"},{"chat","채팅","Chat"},{"quest","퀘스트","Quest"}})
 option("fontStyle","글자 외곽선","Font outline",{{"default","기본","Default"},{"none","없음","None"},{"outline","얇게","Thin"},{"thick","두껍게","Thick"}})
@@ -734,13 +690,15 @@ option("titleDelta","제목 크기 보정","Title delta",{-2,3,0})
 option("smallDelta","작은 글씨 보정","Small delta",{-2,3,0})
 option("panelArt","배경 질감","Panel texture",{{"none","단색","Solid"},{"fade","음영","Fade"},{"title","제목 질감","Title"},{"bevel","입체","Bevel"}})
 option("tilePanel","질감 반복","Tile texture")
+
 group("정보 색상","Item colours")
-option("itemInfo","정보 글자","Detail text",tones)
+option("itemInfo","정보 글자","Detail text",colorTones)
 for _,v in ipairs({{"item","아이템","Item"},{"spell","주문","Spell"},{"aura","효과","Aura"},
     {"quest","퀘스트","Quest"},{"currency","화폐","Currency"},{"achievement","업적","Achievement"},
     {"battlepet","애완동물","Pet"},{"flyout","펼침 메뉴","Flyout"},{"petaction","소환수 기술","Pet action"}}) do
-    option("edge_"..v[1],v[2].." 테두리",v[3].." border",tones)
+    option("edge_"..v[1],v[2].." 테두리",v[3].." border",colorTones)
 end
+
 group("착용 비교","Comparison")
 option("hideCompareIcon","비교 아이콘","Comparison icon")
 option("hideJournalCompare","모험 안내서 착용 비교","Journal comparisons")
@@ -750,6 +708,7 @@ option("compareIconY","세로 보정","Vertical",{-3,3,0})
 option("compareIconRight","아이콘 오른쪽 배치","Icon on right")
 option("compareIconAlign","아이콘 세로 정렬","Icon align",{{"middle","가운데","Centre"},{"top","위","Top"},{"bottom","아래","Bottom"}})
 option("iconAnchorY","제목 아이콘 세로 정렬","Title alignment","compareIconAlign")
+
 group("기타 표시","More")
 option("largePets","소환수 일반 크기","Full-size pets")
 option("instantWorldExit","필드 힌트 즉시 닫기","Instant world exit")
@@ -764,15 +723,23 @@ option("hideMountIcon","탈것 아이콘","Mount icon")
 option("hideMountName","탈것 이름","Mount name")
 option("hideMountSpeed","탈것 이동 속도","Mount speed")
 option("hideMountLore","탈것 설명","Mount lore")
+
 group("표시 문구","Labels")
+local labelsPageIndex=#designs
 local editable={}
-for _,label in ipairs({{"targetYouLabel","나를 가리킬 때","Target is me"},
-    {"rankMinus","약체","Minor"},{"rankTrivial","하급","Trivial"},{"rankNormal","일반","Normal"},
-    {"rankElite","정예","Elite"},{"rankWorldboss","우두머리","Boss"},{"rankRare","희귀","Rare"},
-    {"rankRareelite","희귀 정예","Rare elite"}}) do
-    editable[label[1]]=true
-    label[4]="custom"
-    design[#design+1]=label
+local labelSpecs={
+    {"targetYouLabel","나를 가리킬 때","Target is me"},
+    {"rankMinus","약체","Minor"},
+    {"rankTrivial","하급","Trivial"},
+    {"rankNormal","일반","Normal"},
+    {"rankElite","정예","Elite"},
+    {"rankWorldboss","우두머리","Boss"},
+    {"rankRare","희귀","Rare"},
+    {"rankRareelite","희귀 정예","Rare elite"},
+}
+for _,spec in ipairs(labelSpecs) do
+    editable[spec[1]]=true
+    design[#design+1]={spec[1],spec[2],spec[3],"custom"}
 end
 
 local inverted={}
@@ -791,6 +758,7 @@ option("rewriteKeystone","쐐기돌 설명 재구성","Reformat keystones")
 visibleOption("noMawID","나락 능력 ID","Maw power ID")
 visibleOption("noGlyphID","문양 ID","Glyph ID")
 visibleOption("noPetAbilityID","애완동물 기술 ID","Pet ability ID")
+
 group("형상·강화","Collections")
 design.optional=true
 visibleOption("noAppearanceBorder","형상 원본 품질 테두리","Appearance border")
@@ -806,12 +774,12 @@ visibleOption("noEssenceBorder","정수 품질 테두리","Essence border")
 visibleOption("noEssenceID","아제라이트 정수 ID","Essence ID")
 visibleOption("noRuneforgeBorder","룬벼리기 테두리","Runeforge border")
 visibleOption("noRuneforgeID","룬벼리기 능력 ID","Runeforge power ID")
+
 local function displayLabel(text)
     if type(text)~="string" or #text>64 or text:find("[%z\1-\31\127|]") then return end
     text=text:match("^ *(.-) *$"):gsub(" +"," ")
     if #text:gsub("[\128-\191]","")<=16 then return text end
 end
-for idx,page in ipairs(designs) do page[1][5]=idx end
 local function choose(key,value,step)
     local range=limits[key]
     if range then
@@ -826,8 +794,15 @@ local function choose(key,value,step)
     return v[1],T(v[2],v[3] or v[2])
 end
 function N.restoreFeatures(dst,src)
-    for i=5,7+#designs do
-        for _,spec in ipairs(i<=7 and groups[i] or designs[i-7]) do
+    for _,specs in ipairs(featureGroups) do
+        for _,spec in ipairs(specs) do
+            local key=spec[1]
+            if spec[4]=="choice" then dst[key]=choose(key,src[key])
+            elseif not spec[4] then dst[key]=src[key]==true end
+        end
+    end
+    for _,dpage in ipairs(designs) do
+        for _,spec in ipairs(dpage) do
             local key=spec[1]
             if spec[4]=="choice" then dst[key]=choose(key,src[key])
             elseif spec[4]=="custom" then dst[key]=displayLabel(src[key]) or ""
@@ -835,81 +810,7 @@ function N.restoreFeatures(dst,src)
         end
     end
 end
-local function ruleCaption(win,p,key,label)
-    local scene,source=win.scene,win.source
-    local rules=p.anchors[scene]
-    local rule=rules and rules[source]
-    if key=="scene" or key=="source" or key=="hideKind" then
-        local _,title=choose(key,win[key])
-        if key=="scene" and scene=="skyriding" and p.airborneOnly then title=T("하늘비행 중","In flight") end
-        return label.."  "..title
-    elseif key=="toggleKind" then
-        local set=p.hiddenTypes[scene]
-        return label.."  "..(set and set[win.hideKind] and T("켬","On") or T("끔","Off"))
-    elseif key=="ruleEnabled" then
-        return label.."  "..(rule and not rule.disabled and T("켬","On") or T("끔","Off"))
-    elseif key=="position" or key=="point" then
-        local _,title=choose(key,rule and rule[key])
-        if key=="point" and rule and rule.position=="game" then title=T("게임 지정","Game") end
-        return label.."  "..title
-    elseif key=="horizontal" or key=="vertical" then
-        local x=key=="horizontal"
-        if rule and rule.position=="game" then return label.."  "..T("게임 지정","Game") end
-        if rule and rule.position=="fixed" then
-            local coord=rule[x and "x" or "y"] or (x and .7 or .2)
-            return label.."  "..math.floor(coord*100+.5).."%"
-        end
-        local k=x and "offsetX" or "offsetY"
-        return label.."  "..((rule and rule[k]) or p[k] or N.cursorGap)
-    end
-    return label
-end
-local function adjustRule(win,p,key,delta)
-    local scene,source=win.scene,win.source
-    if key=="scene" or key=="source" or key=="hideKind" then
-        win[key]=choose(key,win[key],delta)
-        return
-    elseif key=="clearHidden" then
-        p.hiddenTypes[scene]=nil
-    elseif key=="toggleKind" then
-        local set=p.hiddenTypes[scene] or {}
-        set[win.hideKind]=not set[win.hideKind] or nil
-        p.hiddenTypes[scene]=set
-    else
-        local rules=p.anchors[scene] or {}
-        p.anchors[scene]=rules
-        local rule=rules[source] or {position="inherit"}
-        if rule.position=="game" and (key=="point" or key=="horizontal" or key=="vertical") then
-            win.notice=T("게임 위치에서는 게임이 기준점과 간격을 정합니다.","The game chooses the anchor and offsets in Game mode.")
-            return
-        end
-        N.anchorRevision=N.anchorRevision+1
-        if key=="ruleEnabled" then
-            if rule.position=="inherit" then rule.position="cursor"
-            elseif rule.disabled then rule.disabled=nil
-            else rule.disabled=true end
-        elseif key=="point" then
-            if rule.position=="inherit" then rule.position="cursor" end
-            local point=choose("point",rule.point,delta)
-            rule.point=point~="auto" and point or nil
-        elseif key=="position" or key=="resetRule" then
-            rule.position=key=="resetRule" and "inherit" or choose("position",rule.position,delta)
-            if rule.position=="inherit" then rules[source]=nil;p.forceCursor=false;return end
-        else
-            local horizontal=key=="horizontal"
-            if rule.position=="fixed" then
-                local k=horizontal and "x" or "y"
-                rule[k]=math.max(0,math.min(1,(rule[k] or (horizontal and .7 or .2))+delta*.01))
-            else
-                if rule.position~="parent" then rule.position="cursor" end
-                local k=horizontal and "offsetX" or "offsetY"
-                rule[k]=math.max(0,math.min(60,(rule[k] or p[k] or N.cursorGap)+delta))
-            end
-        end
-        rules[source]=rule
-        p.forceCursor=false
-    end
-end
+
 local function offset(n)
     return math.max(0,math.min(60,math.floor(N.num(n) or N.cursorGap)))
 end
@@ -919,7 +820,6 @@ local function selectAnchor(mode,priority)
     N.anchorRevision=N.anchorRevision+1
     local s=N.active
     if s and s.opts then
-
         s.commonMode=mode
         if not s.positionRule and not s.gameFallback then s.opts.position=mode end
         if s.width and N.card and not s.filtered then N.position(s,true) end
@@ -940,9 +840,8 @@ local function displayValues(src)
     out.forceCursor=out.position=="cursor" and src.forceCursor==true
     out.x,out.y=N.num(src.x),N.num(src.y)
     out.launcherX,out.launcherY=N.launcherPosition(src.launcherX,src.launcherY)
-    for i=2,3 do
-        for _,spec in ipairs(groups[i]) do out[spec[1]]=src[spec[1]]==true end
-    end
+    for _,spec in ipairs(unitToggleSpecs) do out[spec[1]]=src[spec[1]]==true end
+    for _,spec in ipairs(itemToggleSpecs) do out[spec[1]]=src[spec[1]]==true end
     out.showIDs=src.showIDs~=false
     N.restoreVisibility(out,src)
     N.restoreExtraFlags(out,src)
@@ -966,22 +865,41 @@ local function profileAt(p,index)
     local slots=p.displayProfilesV1
     if type(slots)=="table" and type(slots[index])=="table" then return slots[index] end
 end
-local function profileAction(win,key)
+
+local state={
+    slot=1,
+    scene="normal",
+    source="all",
+    hideKind="item",
+    designIndex=1,
+    designCount=#designs,
+    labelKey="targetYouLabel",
+    confirm=nil,
+    untilTime=0,
+    lastExport=nil,
+}
+N.settingsState=state
+
+local function notice(msg)
+    if settingsWin and msg then settingsWin:Notice(msg) end
+end
+
+local function profileAction(key)
     local p=N.prefs
-    local slot=win.slot
+    local slot=state.slot
     local destination=key=="copy" and slot%slotCount()+1 or slot
     local stored=profileAt(p,slot)
-    local repeated=win.confirm==key and GetTime()<=win.untilTime
-    win.confirm,win.notice=nil,nil
-    if key=="slot" then win.slot=slot%slotCount()+1;return end
+    local repeated=state.confirm==key and GetTime()<=state.untilTime
+    state.confirm=nil
+    if key=="slot" then state.slot=slot%slotCount()+1;return end
     if (key=="load" or key=="copy") and not stored then
-        win.notice=T("비어 있는 칸입니다. 먼저 설정을 저장하세요.","Empty slot. Save settings here first.")
+        notice(T("비어 있는 칸입니다. 먼저 설정을 저장하세요.","Empty slot. Save settings here first."))
         return
     end
     if not repeated and (key=="defaults" or ((key=="save" or key=="copy") and profileAt(p,destination))) then
-        win.confirm,win.untilTime=key,GetTime()+6
-        win.notice=key=="defaults" and T("6초 안에 다시 누르면 현재 설정만 초기화합니다.","Press again within 6 seconds to reset current settings.")
-            or profileName(destination)..T(" 칸을 덮어쓰려면 6초 안에 다시 누르세요."," slot will be replaced. Press again within 6 seconds.")
+        state.confirm,state.untilTime=key,GetTime()+6
+        notice(key=="defaults" and T("6초 안에 다시 누르면 현재 설정만 초기화합니다.","Press again within 6 seconds to reset current settings.")
+            or profileName(destination)..T(" 칸을 덮어쓰려면 6초 안에 다시 누르세요."," slot will be replaced. Press again within 6 seconds."))
         return
     end
     if key=="save" or key=="copy" then
@@ -990,7 +908,7 @@ local function profileAction(win,key)
         else values.race=stored.race~=false end
         if type(p.displayProfilesV1)~="table" then p.displayProfilesV1={} end
         p.displayProfilesV1[destination]=values
-        win.notice=profileName(destination)..T(" 칸에 저장했습니다."," profile saved.")
+        notice(profileName(destination)..T(" 칸에 저장했습니다."," profile saved."))
         return
     end
     local src=key=="load" and stored or {}
@@ -1009,90 +927,9 @@ local function profileAction(win,key)
         local unit=N.api.db.unit[k]
         if type(unit)=="table" then unit.showModel=p.model end
     end
-    win.notice=key=="load" and profileName(slot)..T(" 설정을 적용했습니다."," profile loaded.")
-        or T("현재 설정을 초기화했습니다. 저장된 프로필은 유지됩니다.","Current settings reset. Saved profiles are unchanged.")
+    notice(key=="load" and profileName(slot)..T(" 설정을 적용했습니다."," profile loaded.")
+        or T("현재 설정을 초기화했습니다. 저장된 프로필은 유지됩니다.","Current settings reset. Saved profiles are unchanged."))
 end
-local filterLabels={
-    unit={"유닛","Units"},item={"아이템","Items"},spell={"주문","Spells"},all={"모두","All"},
-    worldUnit={"필드 유닛","World units"},frameUnit={"프레임 유닛","Unit frames"},
-    actionBar={"행동 단축바","Action bar"},worldTip={"필드 기타","World extras"},
-    frameTip={"UI 기타","UI extras"},expBar={"경험치바","XP bar"},
-}
-
-local fontChangerRows={fontFace=true,fontSize=true}
-local function heldByFontChanger(key)
-    return fontChangerRows[key]==true and N.fontsOwned and N.fontsOwned()==true
-end
-local function caption(spec,p)
-    local key,kind=spec[1],spec[4]
-    local label=T(spec[2],spec[3])
-    local value=p[key]
-    if kind=="category" then
-        local section=designs[spec[5]]
-        return label.."  "..spec[5].."/"..#designs.." "..T(section.ko,section.en)
-    elseif kind=="custom" then
-        return label.."  "..(N.str(value) or T("기본값","Default"))
-    elseif kind=="rule" then return ruleCaption(settings,p,key,label)
-    elseif kind=="choice" then
-        if heldByFontChanger(key) then return label.."  "..T("글꼴 바꾸기에서 설정 중","Set in Font Changer") end
-        local _,title=choose(key,value)
-        return label.."  "..title
-    elseif kind=="profile" then
-        local slot=settings.slot
-        if key=="slot" then
-            return label.."  "..profileName(slot)..(profileAt(p,slot) and "" or T(" · 빈 칸"," · Empty"))
-        elseif key=="copy" then return label.."  → "..profileName(slot%slotCount()+1) end
-        return label
-    elseif kind=="cursor" and p.forceCursor then
-        return T("위치 규칙 복원","Restore rules")
-    elseif kind=="step" then
-        return label.."  "..offset(value)
-    elseif kind=="filter" then
-        local text=filterLabels[value]
-        return label.."  "..(text and T(text[1],text[2]) or T("없음","None"))
-    elseif kind then return label end
-    if key:sub(1,4)=="hide" or inverted[key] then value=not value end
-    return label.."  "..(value and T("켬","On") or T("끔","Off"))
-end
-local sections={
-    {5,"표시와 비교","Display and comparison","유닛과 도구","Units and tools"},
-    {6,"캐릭터와 자원","Character and resources","상태와 효과","Status and effects"},
-    {4,"아이템 정보","Item details","출처와 부가 정보","Sources and extras"},
-    {8,"마우스와 숨김 조건","Cursor and visibility","설정 프로필","Profiles"},
-    {7,"상황별 위치","Placement rules","규칙 관리와 숨김","Rules and visibility"},
-    {6,"버프와 디버프","Auras","장비와 탈것","Gear and mounts"},
-    {5,"제목 아이콘","Header icon","테두리와 수량","Border and counts"},
-    {5,"개인 프로필","Local profiles","복사와 공유","Copy and share"},
-}
-local function guildNotes()
-    return C_Club and C_Club.GetGuildClubId and C_Club.GetClubMembers and C_Club.GetMemberInfo
-end
-local function officerNotes()
-    return guildNotes() and ask(C_GuildInfo and C_GuildInfo.CanViewOfficerNote)==true
-end
-local function itemInformation()
-    return (_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info)
-end
-local extras={
-    {"showGuildMemberNote","길드원 공개 메모","Public guild notes",nil,guildNotes},
-    {"showGuildOfficerNote","권한이 있는 길드 관리자 메모","Officer notes with permission",nil,officerNotes},
-    {"foreignMapOnly","파티원 위치는 다른 지도만","Group locations on other maps only",nil,
-        function() return C_Map and C_Map.GetBestMapForUnit and C_Map.GetMapInfo end},
-    {"hidePvpText","PvP 문구 표시","PvP text"},
-    {"hideFrameHint","유닛 프레임 우클릭 안내","Unit frame right-click hint"},
-    {"compactVitals","생명력·자원 수치 축약","Short health and power values"},
-    {"showExpansionIcon","확장팩 아이콘","Expansion icon",nil,
-        function() return itemInformation() and type(GetExpansionDisplayInfo)=="function" end},
-    {"showEnchantInfo","마법부여 상세 정보","Enchantment details",nil,
-        function() return itemInformation() and Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemEnchantmentPermanent end},
-    {"showBattlePetLevel","전투 애완동물 레벨","Battle pet level",nil,
-        function() return Enum and Enum.TooltipDataType and Enum.TooltipDataType.BattlePet and C_PetJournal and C_PetJournal.GetPetInfoBySpeciesID end},
-    {"hideCurrencyHint","화폐 설정 안내","Currency settings hint",nil,
-        function() return N.str(CURRENCY_BUTTON_TOOLTIP_CLICK_INSTRUCTION) end},
-    {"showMinimapIcon","설정 아이콘 표시","Show settings icon"},
-    {"export","표시 설정 내보내기","Export display settings","export",
-        function() return settings.editor.HighlightText and settings.editor.SetFocus and settings.editor.ClearFocus end},
-}
 
 local function flatPreferences(values)
     local flat={}
@@ -1115,6 +952,7 @@ local function exportText()
     table.sort(list)
     return "BayzUI-Tooltip/1 "..table.concat(list," ")
 end
+N.exportPreferences=exportText
 
 local profileLimit=32768
 local function parseProfile(text)
@@ -1155,8 +993,8 @@ local function parseProfile(text)
     for key,value in pairs(entered) do if checked[key]~=value then return end end
     return clean
 end
-local function editProfile(win,key,text)
-    local p,slot=N.prefs,win.slot
+local function editProfile(key,text)
+    local p,slot=N.prefs,state.slot
     if editable[key] then
         local value=displayLabel(text)
         if not value then return T("서식 기호 없이 16자 이내로 입력하세요.","Use up to 16 plain characters.") end
@@ -1165,7 +1003,7 @@ local function editProfile(win,key,text)
         return value=="" and T("기본 문구를 복원했습니다.","Default label restored.") or T("표시 문구를 저장했습니다.","Label saved.")
     end
     local size=slotCount()
-    local title=text:match("^ *(.-) *$"):gsub(" +"," ")
+    local title=(type(text)=="string" and text or ""):match("^ *(.-) *$"):gsub(" +"," ")
     local data
     if key=="import" then
         data=parseProfile(text)
@@ -1191,235 +1029,43 @@ local function editProfile(win,key,text)
         end
         slot=size+1
         p.displayProfilesV1[slot]=data
-        win.slot=slot
+        state.slot=slot
     end
     p.profileNames[slot]=title
     if key=="import" then return T("새 칸에 저장했습니다. 선택한 설정 적용을 눌러 사용하세요.","Saved in a new slot. Choose Apply selected to use it.") end
     return title..T(" 프로필을 저장했습니다."," profile saved.")
 end
-local function heading(box,index,x,w,y,caption)
-    local row=box.headings[index]
-    if not row then
 
-        row={bg=tint(box,"ARTWORK"),line=tint(box,"ARTWORK"),mark=tint(box,"ARTWORK"),
-            text=N.label(box,"GameFontNormal")}
-        row.line:SetDrawLayer("ARTWORK",1)
-        row.mark:SetDrawLayer("ARTWORK",2)
-        row.text:SetTextColor(1,1,1)
-        row.text:SetJustifyV("MIDDLE")
-        outline(row.text)
-        box.headings[index]=row
-    end
-    fill(row.bg,box,x,y,w,28,.141,.196,.239)
-    fill(row.line,box,x,y+27,w,1,.204,.298,.357)
-    fill(row.mark,box,x,y,3,27,.639,.878,.38)
-    N.placeText(row.text,box,x+12,y,w-22,27,false)
-    row.text:SetText(caption)
+local function guildNotes()
+    return C_Club and C_Club.GetGuildClubId and C_Club.GetClubMembers and C_Club.GetMemberInfo and true or false
+end
+local function officerNotes()
+    return guildNotes() and ask(C_GuildInfo and C_GuildInfo.CanViewOfficerNote)==true
+end
+local function itemInformation()
+    return (_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info) and true or false
+end
+local function hasMapAPI()
+    return C_Map and C_Map.GetBestMapForUnit and C_Map.GetMapInfo and true or false
+end
+local function hasExpansionAPI()
+    return itemInformation() and type(GetExpansionDisplayInfo)=="function"
+end
+local function hasEnchantAPI()
+    return itemInformation() and Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemEnchantmentPermanent and true or false
+end
+local function hasBattlePetAPI()
+    return Enum and Enum.TooltipDataType and Enum.TooltipDataType.BattlePet and C_PetJournal and C_PetJournal.GetPetInfoBySpeciesID and true or false
+end
+local function hasCurrencyHintAPI()
+    return N.str(CURRENCY_BUTTON_TOOLTIP_CLICK_INSTRUCTION)~=nil
 end
 
-local function checkbox(b,y,on)
-    if not b.tick then
-
-        b.track,b.trackFace=tint(b,"BORDER"),tint(b,"BORDER")
-        b.trackFace:SetDrawLayer("BORDER",1)
-        b.checkFace,b.checkTop=tint(b,"ARTWORK"),tint(b,"ARTWORK")
-        b.checkTop:SetDrawLayer("ARTWORK",1)
-        b.tick=tint(b,"OVERLAY")
-        b.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
-        b.tick:SetVertexColor(.055,.063,.086)
-    end
-    fill(b.track,b,8,y,21,21,.055,.063,.086)
-    fill(b.trackFace,b,10,y+2,17,17,.067,.078,.114)
-    if on then
-        fill(b.checkFace,b,10,y+2,17,17,.282,.839,.435)
-        fill(b.checkTop,b,10,y+2,17,7,.525,.937,.631)
-        anchor(b.tick,b,6,y-2,25,25)
-        b.checkFace:Show();b.checkTop:Show();b.tick:Show()
-    else
-        b.checkFace:Hide();b.checkTop:Hide();b.tick:Hide()
-    end
+local fontChangerRows={fontFace=true,fontSize=true}
+local function heldByFontChanger(key)
+    return fontChangerRows[key]==true and N.fontsOwned and N.fontsOwned()==true
 end
-local function renderValue(b,value,w,h)
-    local on=value==T("켬","On")
-    local switch=(on or value==T("끔","Off")) and not (b.spec and (b.spec[4]=="profile" or b.spec[4]=="custom"))
-    if not b.value then
-        b.value=N.label(b)
-        b.value:SetJustifyH("CENTER")
-        b.value:SetJustifyV("MIDDLE")
-        b.label:SetJustifyH("LEFT")
-    end
-    if switch then
-        checkbox(b,math.floor((h-21)/2),on)
-        N.placeText(b.label,b,37,0,w-82,h,false)
-        N.placeText(b.value,b,w-43,0,36,h,false)
-    else
-        if not b.track then b.track,b.trim,b.input=tint(b),tint(b,"BORDER"),tint(b,"ARTWORK") end
-        local width=b.minus and 50 or 124
-        local left=w-width-(b.minus and 38 or 8)
-        local height=math.min(h,27)
-        local y=math.floor((h-height)/2)
-        N.placeText(b.label,b,11,0,left-(b.minus and 48 or 16),h,false)
-        fill(b.track,b,left,y,width,height,.055,.063,.086)
-        fill(b.trim,b,left+2,y+2,width-4,height-4,.29,.325,.439)
-        fill(b.input,b,left+3,y+3,width-6,height-6,.067,.078,.114)
-        N.placeText(b.value,b,left+4,0,width-8,h,false)
-    end
-    b.value:SetText(value)
 
-    if on then b.value:SetTextColor(.282,.839,.435)
-    elseif switch then b.value:SetTextColor(.78,.82,.9)
-    else b.value:SetTextColor(1,.847,.227) end
-end
-local function refresh()
-    local p=N.prefs
-    local box=settings
-    local st={base=T("기본","Base"),compact=T("간결","Compact"),contrast=T("고대비","Contrast")}
-    local pos={cursor=T("마우스","Cursor"),fixed=T("고정","Fixed"),game=T("게임 위치","Game")}
-    if p.forceCursor then pos.cursor=T("마우스 우선","Cursor priority") end
-    local function on(v) return v and T("켬","On") or T("끔","Off") end
-    local names={
-        T("툴팁  ","Tooltips  ")..on(not p.disabled),
-        T("전체 스킨  ","Skin  ")..st[N.look.skin],
-        T("위치  ","Anchor  ")..(pos[p.position] or pos.cursor),
-        T("항상 착용 비교  ","Always compare  ")..on(p.compare),
-        T("채팅 링크  ","Chat links  ")..on(p.chat),
-        T("유닛 3D 모델  ","3D unit model  ")..on(p.model~=false),
-        T("플레이어 종족 아이콘  ","Race icon  ")..on(N.api.db.unit.player.showRaceName~=false),
-        T("시세 갱신","Refresh prices"),
-        T("표시 상태","Diagnostics"),
-        T("닫기","Close")
-    }
-    if box.extra then
-        names={}
-        for i,b in ipairs(box.actions) do
-            names[i]=b.spec and caption(b.spec,p) or T("기본으로","Back")
-        end
-    elseif box.tab~=1 then
-        names={}
-        for i,spec in ipairs(box.tab==9 and designs[box.designIndex] or groups[box.tab]) do names[i]=caption(spec,p) end
-        names[#names+1]=T("닫기","Close")
-    else
-        table.insert(names,#names,T("추가 설정·내보내기","More settings and export"))
-        table.insert(names,#names,T("후원","Support"))
-    end
-    local w=math.min(760,UIParent:GetWidth()-20)
-
-    local short=UIParent:GetHeight()<430
-    local firstRow=short and 92 or 150
-    local gap=math.min(40,math.max(short and 31 or 33,math.floor((UIParent:GetHeight()-firstRow-94)/6)))
-    local h=firstRow+74+6*gap
-    box.header:SetText(box.extra and T("BayzUI 툴팁 추가 설정","BayzUI Tooltip Extras") or T("BayzUI 툴팁 설정","BayzUI Tooltip Settings"))
-    N.placeText(box.subtitle,box,65,35,w-124,17,false)
-    box.subtitle:SetText(T("제목을 끌어 창 이동  ·  설정은 변경 즉시 적용","Drag the title to move this window. Changes apply immediately."))
-    N.shape(box,w,h,N.look.skin)
-    local span=(w-28)/#groups
-    for i,b in ipairs(box.tabs) do
-        local group=groups[i]
-        locate(b,18+(i-1)*span,short and 61 or 72,span-8,T(group.ko,group.en),short and 26 or 32,i==box.tab and "active" or "tab")
-        if i==box.tab then b.selected:Show() else b.selected:Hide() end
-    end
-    local group=box.extra and {box.unitCount,"유닛 표시","Unit details","아이템과 도구","Items and tools"} or sections[box.tab]
-    if box.tab==9 then
-        local current=designs[box.designIndex]
-        group={math.ceil(#current/2),"꾸미기","Appearance",current.ko,current.en}
-    end
-    local column=(w-60)/2
-    local rows=group[1]
-    local a,b=T(group[2],group[3]),T(group[4],group[5])
-    if short then box.subtitle:SetText(a.."    ·    "..b) end
-    heading(box,1,18,column,116,a)
-    heading(box,2,w/2+12,column,116,b)
-    for _,row in ipairs(box.headings) do
-        if short then row.text:Hide();row.bg:Hide()
-        else row.text:Show();row.bg:Show() end
-    end
-    local dividerY=short and firstRow or 116
-    fill(box.divider,box,w/2,dividerY,1,h-dividerY-74,.29,.325,.439,.6)
-    local display=box.tab==4
-    for order=1,#box.actions do
-        local i=display and displayOrder[order] or order
-        local b=box.actions[i]
-        local key,value=names[i]:match("^(.-)  (.+)$")
-        if i==#box.actions then
-            locate(b,w-140,h-68,122,names[i],30,"green")
-        else
-            local right=order>rows
-            local count=display and 7 or right and #box.actions-rows-1 or rows
-            local pitch=6*gap/count
-            local row=right and order-rows-1 or order-1
-            local x,width=right and w/2+12 or 18,column
-            if display and (i==5 or i==6) then
-                row=6
-                width=(column-8)/2
-                if i==6 then x=x+width+8 end
-            end
-            local height=math.min(34,math.floor(pitch)-2)
-            local y=firstRow+math.floor((row+.5)*pitch-height/2)
-            local isDonate=not box.extra and box.tab==1 and i==11
-            local tone=value and "inset" or isDonate and "orange" or box.tab==4 and i==11 and "red" or "steel"
-            locate(b,x,y,width,key or names[i],height,tone)
-            if isDonate then b.label:SetTextColor(.98,.88,.62) end
-            if value then renderValue(b,value,width,height) end
-        end
-    end
-    if display then
-        local y=firstRow+4+math.floor(30*gap/7)
-        N.placeText(box.profileHint,box,w/2+22,y,column-20,h-78-y,true)
-        box.profileHint:SetText(T("프로필에는 툴팁 표시 설정만 저장됩니다.\n전체 스킨, 시세와 기록은 유지됩니다.",
-            "Profiles save tooltip display settings only.\nShared skins, prices and history stay unchanged."))
-        box.profileHint:Show()
-    else box.profileHint:Hide() end
-    placeCard(box.help,box,18,h-68,w-175,54)
-    N.placeText(box.note,box,32,h-62,w-205,42,true)
-    box.note:SetJustifyV("MIDDLE")
-    box.note:SetTextColor(.78,.82,.9)
-    if box.editing then
-        N.placeText(box.note,box,32,h-65,w-205,20,false)
-        box.note:SetText(editable[box.editing] and T("16자 이내  ·  비우면 기본 문구  ·  Enter 저장  ·  Esc 취소","Up to 16 characters. Clear for default. Enter saves, Esc cancels.")
-            or box.editing=="import" and T("붙여넣은 뒤 Enter로 새 칸에 저장  ·  Esc 취소","Paste and press Enter for a new slot. Esc cancels.")
-            or T("이름 1~16자 입력  ·  Enter 저장  ·  Esc 취소","Enter a name, up to 16 characters. Enter saves, Esc cancels."))
-        anchor(box.editor,box,32,h-44,w-205,24)
-    elseif box.exportData then
-        N.placeText(box.note,box,32,h-65,w-205,20,false)
-        box.note:SetText(T("Ctrl+C로 복사  ·  Esc로 닫기","Copy with Ctrl+C  ·  Esc to close"))
-        anchor(box.editor,box,32,h-44,w-205,24)
-    elseif box.notice then box.note:SetText(box.notice)
-    elseif box.extra then
-        box.note:SetText(T("메모는 권한이 있는 경우에만 표시됩니다.\n내보내기에는 메모, 이름, 기록, 시세가 포함되지 않습니다.",
-            "Notes require permission.\nNames, notes, history and prices are excluded from exports."))
-    elseif box.tab==4 or box.tab==5 then
-        local _,key=choose("revealKey",p.revealKey)
-        local extra={}
-        for _,entry in ipairs(choices.hideKind) do
-            if N.read(p.hiddenTypes[box.scene],entry[1]) then extra[#extra+1]=T(entry[2],entry[3]) end
-        end
-        local line=box.tab==5 and T("이 상황의 추가 숨김  ","Extra filters  ")..(#extra>0 and table.concat(extra,", ") or T("없음","None"))
-            or T("상황별 탭에서 유형별 위치와 여러 숨김 조건을 함께 지정합니다.","Use Rules for individual placements and multiple filters.")
-        local missing=box.tab==5 and ((box.scene=="skyriding" and not N.hasSkyriding())
-            or ((box.scene=="challenge" or box.scene=="challengeCombat") and not N.hasChallenge()))
-        if p.forceCursor then
-            line=T("마우스 우선 사용 중  ·  위치 규칙 복원 또는 위치 편집으로 해제","Cursor takes priority. Restore rules or edit placement to resume them.")
-        elseif missing then line=T("이 클라이언트에서는 상태를 확인할 수 없어 규칙만 저장합니다.","State unavailable on this client. Rule saved for later use.") end
-        local controls=box.tab==4 and T("가로·세로 간격 0~60  ·  휠 또는 패드 좌우  ·  숨김 해제  ","Offsets 0–60  ·  Wheel or D-pad  ·  Reveal  ")
-            or T("휠·패드 좌우로 변경  ·  숨김 해제 키  ","Wheel or D-pad to change. Reveal key  ")
-        box.note:SetText(line.."\n"..controls..key)
-    elseif box.tab==6 then
-        box.note:SetText(T("효과는 설정한 줄 수와 우선순위에 따라 표시됩니다.\n장비 점수와 특성별 교체 평가는 별도로 계산합니다.","Auras follow your row limit and priority.\nGearScore is independent from upgrade advice."))
-    elseif box.tab==7 then
-        box.note:SetText(T("아이템 탭에서 아이콘과 보유 수량을 먼저 켜세요.\n변경한 크기와 간격은 다음 툴팁부터 적용됩니다.","Enable icons and counts in Items first.\nSize and spacing apply to the next tooltip."))
-    elseif box.tab==9 and designs[box.designIndex].optional then
-        local ids=p.showIDs and T("ID 표시 켜짐","IDs on") or T("ID 표시 꺼짐","IDs off")
-        box.note:SetText(T("게임에서 확인된 정보만 표시합니다. 적 병력은 던전 진행 정보를 사용합니다.","Only confirmed data is shown. Enemy forces use dungeon progress.")
-            .."\n"..T("아이템 탭  ·  ","Items tab  ·  ")..ids)
-    elseif box.tab==9 then
-        box.note:SetText(T("편집 항목에서 좌우 클릭·휠·패드 좌우로 페이지를 넘기세요.\n자동 색상과 0 굵기는 스킨의 기본값입니다.","Use the wheel, left/right click or D-pad on Edit section to turn the page.\nAuto colours and zero thickness follow the skin."))
-    elseif box.tab==8 then
-        box.note:SetText(T("가져온 설정은 새 칸에 저장됩니다. 적용 전까지 현재 설정이 유지됩니다.\n이름과 시세, 메모, 거래 기록은 내보내지 않습니다.","Imports are saved in a new slot until applied.\nNames, prices, notes and history are excluded."))
-    else
-        box.note:SetText(T("마우스를 올리면 정보 표시  ·  Shift 비교  ·  /bzt detail 전체 보기\n패드 어깨 버튼으로 탭 전환",
-            "Hover for information  ·  Shift to compare  ·  /bzt detail for full text\nUse the shoulder buttons to switch tabs"))
-    end
-end
 local function stats()
     local m=N.api.metrics
     N.openText({T("툴팁 진단","Tooltip diagnostics"),
@@ -1429,233 +1075,1264 @@ local function stats()
         T("오류  ","Errors  ")..m.errors,T("연동 오류  ","Provider errors  ")..(m.providerErrors or 0),
         N.lastBag and (T("가방 종료  ","Last bag  ")..N.lastBag) or "",N.lastError or "",N.marketStatus or ""})
 end
-local function addPreference(win,spec)
-    local key,kind=spec[1],spec[4]
-    local function change(delta)
-        local p=N.prefs
-        stopExport(win)
-        if kind=="category" then win.changeDesign(delta);return end
-        if kind=="export" or kind=="edit" or kind=="custom" then
-            win.confirm,win.notice=nil,nil
-            if kind=="edit" or kind=="custom" then
-                if key=="rename" and win.slot<=3 then
-                    win.notice=T("기본 세 칸의 이름은 유지됩니다.","The first three names are fixed.")
-                    refresh();return
-                end
-                win.editing=key
-            else win.exportData=exportText() end
-            refresh()
-            win.editor:Show()
-            win.editor:SetText(win.exportData or (editable[key] and p[key]) or (key=="rename" and profileName(win.slot) or ""))
-            ask(win.editor.SetFocus,win.editor)
-            ask(win.editor.HighlightText,win.editor)
-            return
-        end
-        if kind=="profile" then
-            profileAction(win,key)
-            refresh()
-            return
-        end
-        win.confirm,win.notice=nil,nil
-        if kind=="choice" and heldByFontChanger(key) then
-            win.notice=T("글꼴 바꾸기에서 설정 중입니다. 툴팁 글꼴과 크기는 그쪽 설정을 따릅니다.",
-                "Set in Font Changer: the tooltip font and size follow its settings.")
-            refresh()
-            return
-        end
-        if kind=="choice" then p[key]=choose(key,p[key],delta)
-        elseif kind=="rule" then
-            adjustRule(win,p,key,delta)
-            if N.active and N.active.sceneDue then N.active.sceneDue=0 end
-        elseif kind=="step" then
-            p[key]=offset(offset(p[key])+delta)
-            updateOffsets()
-        elseif kind=="cursor" then selectAnchor("cursor",not p.forceCursor)
-        elseif kind=="reset" then updateOffsets(N.cursorGap,N.cursorGap)
-        elseif kind=="filter" then p[key]=N.visibilityChoice(p[key],delta)
-        elseif key=="showGuildOfficerNote" and not officerNotes() then
-            win.selectTab(1,true)
-            return
-        else p[key]=not p[key] end
-        if key=="showMinimapIcon" then N.syncLauncher() end
-        if key=="showIDs" or key=="noPetAbilityID" then N.clearNativeExtraSource() end
-        N.dirty=true
-        refresh()
+
+local function openExportPopup()
+    local encoded=exportText()
+    state.lastExport=encoded
+    local lib=rawget(_G,"BayzUISettings")
+    if type(lib)=="table" and type(lib.OpenCopyPopup)=="function" then
+        lib.OpenCopyPopup({
+            url=encoded,
+            icon=iconPath,
+            accent=accentColor,
+            title={"표시 설정 내보내기","Export display settings"},
+            prompt={"Ctrl+C로 복사한 뒤 다른 캐릭터에서 붙여넣으세요. (이름·시세·메모 제외)",
+                "Press Ctrl+C to copy. Names, prices, notes and history are excluded."},
+            text=T,
+        })
     end
-    local b=button(win,function() change(1) end)
-    b.spec=spec
-    if kind=="step" or kind=="filter" or kind=="choice" or kind=="rule" or kind=="category" then
-        b.adjust=change
-        local function input(delta)
-            setFocus(win,b.index)
-            change(delta)
-        end
-        if kind=="step" then
-            b.minus=smallButton(b,"−",-92,0,function() input(-1) end)
-            b.plus=smallButton(b,"+",-8,0,function() input(1) end,"steel")
-        end
-        b:RegisterForClicks("LeftButtonUp","RightButtonUp")
-        b:SetScript("OnClick",function(_,keyName) input(keyName=="RightButton" and -1 or 1) end)
-        b:EnableMouseWheel(true)
-        b:SetScript("OnMouseWheel",function(_,delta) input(delta>0 and 1 or -1) end)
-    end
+    notice(T("설정 문자열을 생성했습니다. Ctrl+C로 복사하세요.","Export string ready. Press Ctrl+C to copy."))
 end
-local function installExtras(win)
-    local edit=CreateFrame("EditBox",nil,win)
-    win.editor=edit
-    edit:Hide()
-    if edit.SetMaxLetters then edit:SetMaxLetters(profileLimit+1) end
-    if edit.SetAutoFocus then edit:SetAutoFocus(false) end
-    edit:SetFontObject("GameFontHighlightSmall")
-    edit:SetScript("OnTextChanged",function(self,user)
-        if user and win.exportData then
-            self:SetText(win.exportData)
-            self:HighlightText()
-        end
-    end)
-    local function dismiss()
-        stopExport(win)
-        refresh()
-        N.padFocus()
+
+-- ============================================================================
+-- BayzUISettings.New (v12) Window Definition: BayzUIReadoutPreferences
+-- ============================================================================
+
+local filterOptions={
+    {value=false,text={"없음","None"}},
+    {value="unit",text={"유닛","Units"}},
+    {value="item",text={"아이템","Items"}},
+    {value="spell",text={"주문","Spells"}},
+    {value="all",text={"모두","All"}},
+    {value="worldUnit",text={"필드 유닛","World units"}},
+    {value="frameUnit",text={"프레임 유닛","Unit frames"}},
+    {value="actionBar",text={"행동 단축바","Action bar"}},
+    {value="worldTip",text={"필드 기타","World extras"}},
+    {value="frameTip",text={"UI 기타","UI extras"}},
+    {value="expBar",text={"경험치바","XP bar"}},
+}
+
+local function choiceListFor(key)
+    local out={}
+    local list=choices[key] or {}
+    for i=1,#list do
+        local item=list[i]
+        out[i]={value=item[1],text={item[2],item[3] or item[2]}}
     end
-    edit:SetScript("OnEscapePressed",dismiss)
-    edit:SetScript("OnEnterPressed",function(self)
-        if win.editing then win.notice=editProfile(win,win.editing,self:GetText() or "") end
-        dismiss()
-    end)
-    win.dismissExport=dismiss
-    edit:SetScript("OnMouseUp",function(self) if win.exportData then self:HighlightText() end end)
-    win.actions={}
-    for _,spec in ipairs(extras) do addPreference(win,spec) end
-    button(win,function() win.selectTab(1) end)
-    win.extraPool=win.actions
-    for _,b in ipairs(win.extraPool) do b:Hide() end
+    return out
 end
-local function visibleExtras(win)
-    local actions={}
-    win.unitCount=0
-    for i,b in ipairs(win.extraPool) do
-        local supported=b.spec and b.spec[5]
-        if not supported or supported() then
-            b.index=#actions+1
-            actions[b.index]=b
-            if i<=6 then win.unitCount=win.unitCount+1 end
-        end
+
+local function rangeOptionsFor(key)
+    local r=limits[key]
+    local out={}
+    for n=r[1],r[2] do
+        out[#out+1]={value=n,text=tostring(n)}
     end
-    return actions
+    return out
 end
-local function installTabs(win)
-    win.tab,win.slot=1,1
-    win.scene,win.source,win.hideKind="normal","all","item"
-    win.sections={win.actions}
-    installExtras(win)
-    win.designIndex,win.designCount,win.designs=1,#designs,{}
-    local function designPage(index)
-        if win.designs[index] then return win.designs[index] end
-        local old=win.actions
-        win.actions={}
-        for _,spec in ipairs(designs[index]) do addPreference(win,spec) end
-        button(win,function() win:Hide() end)
-        win.designs[index]=win.actions
-        win.actions=old
-        return win.designs[index]
-    end
-    win.changeDesign=function(delta)
-        for _,b in ipairs(win.actions) do b:Hide();b.selected:Hide() end
-        win.designIndex=(win.designIndex-1+delta)%#designs+1
-        win.actions=designPage(win.designIndex)
-        for _,b in ipairs(win.actions) do b:Show() end
-        setFocus(win,1)
-        refresh()
-    end
-    for i=2,8 do
-        win.actions={}
-        win.sections[i]=win.actions
-        for _,spec in ipairs(groups[i]) do addPreference(win,spec) end
-        button(win,function() win:Hide() end)
-        for _,b in ipairs(win.actions) do b:Hide() end
-    end
-    win.actions={}
-    win.tabs=win.actions
-    for i=1,#groups do
-        local index=i
-        local tab=button(win,function() win.selectTab(index) end)
-        tab:SetScript("OnEnter",function(self) self.selected:Show() end)
-        tab:SetScript("OnLeave",function(self) if win.tab~=index then self.selected:Hide() end end)
-    end
-    win.actions=win.sections[1]
-    win.selectTab=function(index,extra)
-        index=(index-1)%#groups+1
-        if index==win.tab and not extra and not win.extra then return end
-        stopExport(win)
-        for _,b in ipairs(win.actions) do b:Hide();b.selected:Hide() end
-        win.tab,win.extra=index,extra
-        win.actions=extra and visibleExtras(win) or index==9 and designPage(win.designIndex) or win.sections[index]
-        win.confirm,win.notice=nil,nil
-        focus=nil
-        refresh()
-        for _,b in ipairs(win.actions) do b:Show() end
-        N.padFocus()
-    end
-end
-local function config()
-    if settings and settings:IsShown() then settings:Hide();return end
-    if not settings then
-        settings=dialog("BayzUIReadoutPreferences","BayzUI")
-        settings.bottomBand=74
-        settings.headings={}
-        settings.help=card(settings)
-        settings.divider=tint(settings,"ARTWORK")
-        settings.note=N.label(settings,"GameFontNormalSmall")
-        settings.profileHint=N.label(settings,"GameFontHighlightSmall")
-        settings.profileHint:SetTextColor(.78,.82,.9)
-        settings.profileHint:SetJustifyV("MIDDLE")
-        local function change(fn) button(settings,function() fn(N.prefs); refresh() end) end
-        change(function(p) p.disabled=not p.disabled;N.abort() end)
-        change(function()
-            N.look.previous=N.look.skin
-            N.look.skin=({base="compact",compact="contrast",contrast="base"})[N.look.skin]
-            N.look.generation=(N.num(N.look.generation) or 0)+1
-            if BayzUI_Skin then ask(BayzUI_Skin.Refresh) end
-            if type(BayzUI_OnDisplayChanged)=="function" then ask(BayzUI_OnDisplayChanged,N.look.skin,N.look.generation) end
-        end)
-        change(function(p) selectAnchor(({cursor="game",game="fixed",fixed="cursor"})[p.position] or "cursor",true) end)
-        change(function(p) p.compare=not p.compare;N.api.db.item.showEquipCompare=p.compare;N.dirty=true end)
-        change(function(p) p.chat=not p.chat end)
-        change(function(p)
-            p.model=p.model==false
+
+local function toggleRow(key,ko,en,hideFn,afterFn)
+    local isHide=key:sub(1,4)=="hide" or inverted[key]
+    return {
+        kind="toggle",
+        key=key,
+        text={ko,en},
+        hidden=hideFn,
+        get=function()
+            local v=N.prefs[key]==true
+            if isHide then return not v end
+            return v
+        end,
+        set=function(on)
+            if isHide then N.prefs[key]=not on
+            else N.prefs[key]=on and true or false end
+            if key=="showIDs" or key=="noPetAbilityID" then N.clearNativeExtraSource() end
             N.dirty=true
-            for _,key in ipairs({"player","npc"}) do
-                local source=N.api.db.unit[key]
-                if type(source)=="table" then source.showModel=p.model end
-            end
-        end)
-        change(function()
-            N.api.db.unit.player.showRaceName=N.api.db.unit.player.showRaceName==false
-            N.changed=true
-        end)
-        button(settings,function() N.api:BeginAuctionHousePriceScan(false) end)
-        button(settings,stats)
-        button(settings,function() settings.selectTab(1,true) end)
-        button(settings,function()
-            local lib=rawget(_G,"BayzUISettings")
-            if type(lib)=="table" and type(lib.OpenDonate)=="function" then
-                lib.OpenDonate({icon="Interface\\AddOns\\BayzUI-Tooltip\\Media\\Icon",text=T})
-            end
-        end)
-        button(settings,function() settings:Hide() end)
-        installTabs(settings)
-    end
-    if settings.extra then settings.selectTab(1,true) else refresh() end
-    settings:Show()
+            if afterFn then afterFn(N.prefs[key]) end
+        end,
+    }
 end
+
+local function choiceRow(key,ko,en,opts)
+    return {
+        kind="choice",
+        key=key,
+        text={ko,en},
+        list=false,
+        options=opts or choiceListFor(key),
+        get=function() return N.prefs[key] end,
+        set=function(v)
+            N.prefs[key]=v
+            N.dirty=true
+        end,
+    }
+end
+
+local function numberRow(key,ko,en)
+    local r=limits[key]
+    return {
+        kind="number",
+        key=key,
+        text={ko,en},
+        min=r[1],
+        max=r[2],
+        step=1,
+        bigStep=math.max(2,math.floor((r[2]-r[1])/5)),
+        get=function() return math.floor(N.num(N.prefs[key]) or r[3]) end,
+        set=function(v)
+            N.prefs[key]=math.min(r[2],math.max(r[1],math.floor(v)))
+            N.dirty=true
+        end,
+    }
+end
+
+local function currentRule(create)
+    local p=N.prefs
+    if type(p.anchors)~="table" then p.anchors={} end
+    local rules=p.anchors[state.scene]
+    if type(rules)~="table" then
+        if not create then return nil,nil end
+        rules={}
+        p.anchors[state.scene]=rules
+    end
+    local rule=rules[state.source]
+    if type(rule)~="table" and create then
+        rule={position="cursor"}
+        rules[state.source]=rule
+    end
+    return rule,rules
+end
+
+local function slotOptions()
+    local out={}
+    local n=slotCount()
+    for i=1,n do
+        local label=profileName(i)..(profileAt(N.prefs,i) and "" or T(" · 빈 칸"," · Empty"))
+        out[i]={value=i,text=label}
+    end
+    return out
+end
+
+local function styleCategoryOptions()
+    local out={}
+    for idx,dpage in ipairs(designs) do
+        out[idx]={value=idx,text=idx.."/"..#designs.." "..T(dpage.ko,dpage.en)}
+    end
+    return out
+end
+
+local function styleSlotSpec(slotIdx)
+    if state.designIndex==labelsPageIndex then return nil end
+    local dpage=designs[state.designIndex]
+    return dpage and dpage[slotIdx] or nil
+end
+
+local boolChoiceOptions={{value=true,text={"켬","On"}},{value=false,text={"끔","Off"}}}
+local fontChangerLockedOption={{value="__locked__",text={"글꼴 바꾸기에서 설정 중","Set in Font Changer"}}}
+
+local function makeStyleSlotRow(slotIdx)
+    return {
+        kind="choice",
+        key="style_"..slotIdx,
+        list=false,
+        hidden=function() return styleSlotSpec(slotIdx)==nil end,
+        enabled=function()
+            local spec=styleSlotSpec(slotIdx)
+            return not (spec and heldByFontChanger(spec[1]))
+        end,
+        text=function()
+            local spec=styleSlotSpec(slotIdx)
+            return spec and T(spec[2],spec[3]) or ""
+        end,
+        options=function()
+            local spec=styleSlotSpec(slotIdx)
+            if not spec then return boolChoiceOptions end
+            local key=spec[1]
+            if heldByFontChanger(key) then return fontChangerLockedOption end
+            if spec[4]=="choice" then
+                if limits[key] then return rangeOptionsFor(key) end
+                return choiceListFor(key)
+            end
+            return boolChoiceOptions
+        end,
+        get=function()
+            local spec=styleSlotSpec(slotIdx)
+            if not spec then return false end
+            local key=spec[1]
+            if heldByFontChanger(key) then return "__locked__" end
+            if spec[4]=="choice" then
+                if limits[key] then return math.floor(N.num(N.prefs[key]) or limits[key][3]) end
+                return (choose(key,N.prefs[key]))
+            end
+            local isHide=key:sub(1,4)=="hide" or inverted[key]
+            local v=N.prefs[key]==true
+            if isHide then return not v end
+            return v
+        end,
+        set=function(v)
+            local spec=styleSlotSpec(slotIdx)
+            if not spec then return end
+            local key=spec[1]
+            if heldByFontChanger(key) then
+                notice(T("글꼴 바꾸기에서 설정 중입니다. 툴팁 글꼴과 크기는 그쪽 설정을 따릅니다.",
+                    "Set in Font Changer: the tooltip font and size follow its settings."))
+                return
+            end
+            if spec[4]=="choice" then
+                N.prefs[key]=v
+            else
+                local isHide=key:sub(1,4)=="hide" or inverted[key]
+                if isHide then N.prefs[key]=not v
+                else N.prefs[key]=v and true or false end
+            end
+            if key=="showIDs" or key=="noPetAbilityID" then N.clearNativeExtraSource() end
+            N.dirty=true
+        end,
+    }
+end
+
+local function rulesHelpText()
+    local p=N.prefs
+    local _,keyLabel=choose("revealKey",p.revealKey)
+    local extra={}
+    for _,entry in ipairs(choices.hideKind) do
+        if N.read(p.hiddenTypes[state.scene],entry[1]) then extra[#extra+1]=T(entry[2],entry[3]) end
+    end
+    local missing=(state.scene=="skyriding" and not N.hasSkyriding())
+        or ((state.scene=="challenge" or state.scene=="challengeCombat") and not N.hasChallenge())
+    if p.forceCursor then
+        return T("마우스 우선 사용 중 · 위치 규칙 복원/편집으로 해제","Cursor priority on · Restore or edit rule to resume")
+    elseif missing then
+        return T("상태 미지원 클라이언트 · 규칙만 저장","Unavailable on this client · Rule saved").." · "..T("해제: ","Reveal: ")..keyLabel
+    end
+    return T("추가 숨김: ","Extra filters: ")..(#extra>0 and table.concat(extra,", ") or T("없음","None"))
+        .." · "..T("해제: ","Reveal: ")..keyLabel
+end
+
+local function displayHelpText()
+    local p=N.prefs
+    local _,keyLabel=choose("revealKey",p.revealKey)
+    if p.forceCursor then
+        return T("마우스 우선 사용 중 · 위치 규칙 복원/편집으로 해제","Cursor priority on · Restore or edit rule to resume")
+    end
+    return T("간격 0~60 · 휠/패드 변경 · 해제: ","Offsets 0–60 · Wheel/D-pad · Reveal: ")..keyLabel
+end
+
+local function styleHelpText()
+    if state.designIndex==labelsPageIndex then
+        return T("16자 이내 일반 문자 · 비우면 기본 복원 (내보내기 제외)","Up to 16 plain chars · Blank restores default (excluded from export)")
+    end
+    if designs[state.designIndex] and designs[state.designIndex].optional then
+        local ids=N.prefs.showIDs and T("ID 켬","IDs on") or T("ID 끔","IDs off")
+        return T("확인된 정보만 표시 · 아이템 탭 ","Confirmed data only · Items tab ")..ids
+    end
+    return T("편집 항목에서 휠/클릭으로 페이지 전환 · 자동/0은 스킨 기본값","Wheel/click Edit section to flip pages · Auto/0 follows skin")
+end
+
+local function generalStatusSummary()
+    local m=N.market
+    local count=m and m.countSavedPrices and m.countSavedPrices() or 0
+    local fmtCount=m and m.formatCount and m.formatCount(count) or tostring(count)
+    local age=m and m.formatAge and m.formatAge(N.account and N.account.auctionLastScan) or T("기록 없음","Never")
+    local mkt=(N.account and N.account.auctionLastScanMarket) or (N.auctionScope and N.auctionScope()) or "-"
+    local l1=string.format(T("시세 캐시: |cffffd83a%s|r개 · %s (%s)","Prices: |cffffd83a%s|r · %s (%s)"),
+        fmtCount,age,tostring(mkt))
+
+    local function pill(on,label)
+        return (on and "|cff56c896" or "|cff7a8694")..label.."|r"
+    end
+    local l2=T("모듈: ","Modules: ")..table.concat({
+        pill(not N.prefs.disabled,T("툴팁","Tip")),
+        pill(N.prefs.compare==true,T("비교","Cmp")),
+        pill(N.prefs.showIDs==true,"ID"),
+        pill(N.prefs.showEnchantInfo==true,T("마부","Ench")),
+        pill(not N.prefs.hidePrices,T("시세","AH")),
+        pill(N.prefs.model~=false,T("모델","3D")),
+    }," · ")
+
+    local hasBags=type(rawget(_G,"BayzUI_Bags"))=="table"
+    local hasBG=type(rawget(_G,"BayzUI_BestGear"))=="table"
+    local hasData=type(rawget(_G,"BayzUICatalogV1"))=="table"
+    local function dot(on,name)
+        return (on and "|cff56c896[+] " or "|cff7a8694[-] ")..name.."|r"
+    end
+    local l3=T("연동: ","Links: ")..dot(hasBags,"Bags").." · "..dot(hasBG,"BestGear").." · "..dot(hasData,"Data")
+    return l1.."\n"..l2.."\n"..l3
+end
+
+local function styleSummaryText()
+    local active,customLabels,total=0,0,0
+    local sample={}
+    for idx,dpage in ipairs(designs) do
+        if idx==labelsPageIndex then
+            for _,spec in ipairs(labelSpecs) do
+                if N.prefs[spec[1]] and N.prefs[spec[1]]~="" then customLabels=customLabels+1 end
+            end
+        elseif type(dpage)=="table" then
+            for _,spec in ipairs(dpage) do
+                if type(spec)=="table" and spec[1] then
+                    local key,kind=spec[1],spec[4]
+                    total=total+1
+                    local isOn=false
+                    if kind=="choice" then
+                        local v=N.prefs[key]
+                        if limits[key] then
+                            isOn=(v~=nil and v~=limits[key][3])
+                        else
+                            isOn=(v~=nil and v~="auto" and v~="default" and v~="native" and v~="theme" and v~="none" and v~="base" and v~="both" and v~="plain")
+                        end
+                    else
+                        local isHide=key:sub(1,4)=="hide" or inverted[key]
+                        local raw=N.prefs[key]==true
+                        isOn=isHide and (not raw) or raw
+                    end
+                    if isOn then
+                        active=active+1
+                        if #sample<4 then sample[#sample+1]=T(spec[2],spec[3]) end
+                    end
+                end
+            end
+        end
+    end
+    local l1=string.format(T("활성/변경 스타일: |cffffd83a%d|r/%d  ·  문구 변경: |cff8fd3ff%d|r",
+        "Active/custom styles: |cffffd83a%d|r/%d  ·  Labels: |cff8fd3ff%d|r"),active,total,customLabels)
+    local l2=#sample>0 and (T("주요: ","Key: ")..table.concat(sample," · ")..(active>#sample and " …" or ""))
+        or T("주요: 기본 스킨 값 사용 중","Key: Using default skin values")
+    return l1.."\n"..l2
+end
+
+local function buildTabs()
+    local labelKeyOptions={}
+    for i,spec in ipairs(labelSpecs) do
+        labelKeyOptions[i]={value=spec[1],text={spec[2],spec[3]}}
+    end
+
+    local styleLeftRows={
+        {
+            kind="choice",
+            key="category",
+            text={"편집 항목","Edit section"},
+            list=false,
+            options=styleCategoryOptions,
+            get=function() return state.designIndex end,
+            set=function(v)
+                state.designIndex=math.max(1,math.min(#designs,math.floor(N.num(v) or 1)))
+            end,
+        },
+        {
+            kind="choice",
+            key="customLabelKey",
+            text={"문구 항목","Label field"},
+            list=false,
+            hidden=function() return state.designIndex~=labelsPageIndex end,
+            options=labelKeyOptions,
+            get=function() return state.labelKey end,
+            set=function(v) state.labelKey=v end,
+        },
+        {
+            kind="edit",
+            key="customLabelValue",
+            text={"표시 문구","Custom text"},
+            maxLetters=64,
+            placeholder={"비우면 기본 문구","Blank for default"},
+            hidden=function() return state.designIndex~=labelsPageIndex end,
+            get=function() return N.prefs[state.labelKey] or "" end,
+            set=function(val)
+                notice(editProfile(state.labelKey,val))
+            end,
+        },
+    }
+    for i=1,6 do styleLeftRows[#styleLeftRows+1]=makeStyleSlotRow(i) end
+
+    local styleRightRows={
+        {
+            kind="note",
+            key="styleSummary",
+            lines=2,
+            text=styleSummaryText,
+        },
+        {
+            kind="action",
+            key="customLabelReset",
+            text={"선택 문구 기본값 복원","Restore default label"},
+            tone="steel",
+            icon="reset",
+            hidden=function() return state.designIndex~=labelsPageIndex end,
+            run=function()
+                notice(editProfile(state.labelKey,""))
+            end,
+        },
+    }
+    for i=7,13 do styleRightRows[#styleRightRows+1]=makeStyleSlotRow(i) end
+
+    return {
+        {
+            key="general",
+            text={"기본","General"},
+            help={"마우스 오버 정보 · Shift 비교 · /bzt detail 상세 · LB/RB 탭 전환",
+                "Hover info · Shift compare · /bzt detail full · LB/RB switch tabs"},
+            sections={
+                {
+                    column=1,
+                    text={"표시와 비교","Display and comparison"},
+                    rows={
+                        {
+                            kind="toggle",
+                            key="enabled",
+                            text={"툴팁","Tooltips"},
+                            get=function() return not N.prefs.disabled end,
+                            set=function(on)
+                                N.prefs.disabled=not on
+                                N.abort()
+                            end,
+                        },
+                        {
+                            kind="choice",
+                            key="skin",
+                            text={"전체 스킨","Skin"},
+                            list=false,
+                            options={
+                                {value="base",text={"기본","Base"}},
+                                {value="compact",text={"간결","Compact"}},
+                                {value="contrast",text={"고대비","Contrast"}},
+                            },
+                            get=function() return N.look.skin or "base" end,
+                            set=function(v)
+                                N.look.previous=N.look.skin
+                                N.look.skin=v
+                                N.look.generation=(N.num(N.look.generation) or 0)+1
+                                if BayzUI_Skin then ask(BayzUI_Skin.Refresh) end
+                                if type(BayzUI_OnDisplayChanged)=="function" then ask(BayzUI_OnDisplayChanged,N.look.skin,N.look.generation) end
+                            end,
+                        },
+                        {
+                            kind="choice",
+                            key="anchor",
+                            text={"위치","Anchor"},
+                            list=false,
+                            options=function()
+                                local cursorLabel=N.prefs.forceCursor and {"마우스 우선","Cursor priority"} or {"마우스","Cursor"}
+                                return {
+                                    {value="cursor",text=cursorLabel},
+                                    {value="game",text={"게임 위치","Game"}},
+                                    {value="fixed",text={"고정","Fixed"}},
+                                }
+                            end,
+                            get=function() return N.prefs.position or "cursor" end,
+                            set=function(v) selectAnchor(v,true) end,
+                        },
+                        {
+                            kind="toggle",
+                            key="compare",
+                            text={"항상 착용 비교","Always compare"},
+                            get=function() return N.prefs.compare==true end,
+                            set=function(on)
+                                N.prefs.compare=on
+                                N.api.db.item.showEquipCompare=on
+                                N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="toggle",
+                            key="chat",
+                            text={"채팅 링크","Chat links"},
+                            get=function() return N.prefs.chat~=false end,
+                            set=function(on) N.prefs.chat=on end,
+                        },
+                        {
+                            kind="toggle",
+                            key="model",
+                            text={"유닛 3D 모델","3D unit model"},
+                            get=function() return N.prefs.model~=false end,
+                            set=function(on)
+                                N.prefs.model=on
+                                N.dirty=true
+                                for _,key in ipairs({"player","npc"}) do
+                                    local source=N.api.db.unit[key]
+                                    if type(source)=="table" then source.showModel=on end
+                                end
+                            end,
+                        },
+                        {
+                            kind="toggle",
+                            key="raceIcon",
+                            text={"플레이어 종족 아이콘","Race icon"},
+                            get=function() return N.api.db.unit.player.showRaceName~=false end,
+                            set=function(on)
+                                N.api.db.unit.player.showRaceName=on
+                                N.changed=true
+                            end,
+                        },
+                    },
+                },
+                {
+                    column=2,
+                    text={"현재 상태","Live status"},
+                    rows={
+                        {
+                            kind="note",
+                            key="statusSummary",
+                            lines=3,
+                            text=generalStatusSummary,
+                        },
+                    },
+                },
+                {
+                    column=2,
+                    text={"도구와 지원","Tools and support"},
+                    rows={
+                        {
+                            kind="toggle",
+                            key="showMinimapIcon",
+                            text={"설정 아이콘 표시","Show settings icon"},
+                            get=function() return N.prefs.showMinimapIcon==true end,
+                            set=function(on)
+                                N.prefs.showMinimapIcon=on
+                                N.syncLauncher()
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="detailQuick",
+                            text={"전체 정보 보기 (/bzt detail)","Full details (/bzt detail)"},
+                            tone="green",
+                            run=function()
+                                if N.api and N.api.OpenDetails then N.api.OpenDetails() end
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="scan",
+                            text={"시세 갱신","Refresh prices"},
+                            tone="steel",
+                            icon="refresh",
+                            run=function() N.api:BeginAuctionHousePriceScan(false) end,
+                        },
+                        {
+                            kind="action",
+                            key="stats",
+                            text={"진단 정보","Diagnostics"},
+                            tone="steel",
+                            icon="search",
+                            run=stats,
+                        },
+                        {
+                            kind="action",
+                            key="clearCache",
+                            text=function()
+                                return state.clearCacheConfirm
+                                    and T("한 번 더 클릭: 시세 캐시 삭제","Click again to clear price cache")
+                                    or T("시세 캐시 정리","Clear price cache")
+                            end,
+                            tone="red",
+                            icon="delete",
+                            run=function()
+                                if not state.clearCacheConfirm then
+                                    state.clearCacheConfirm=true
+                                    notice(T("한 번 더 클릭하면 저장된 경매장 시세 캐시를 비웁니다.","Click again to clear cached auction prices."))
+                                    return
+                                end
+                                state.clearCacheConfirm=nil
+                                if N.market and N.market.clearCache then N.market.clearCache() end
+                                notice(T("시세 캐시를 비웠습니다.","Price cache cleared."))
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="resetPosition",
+                            text={"위치 초기화","Reset position"},
+                            tone="steel",
+                            icon="reset",
+                            run=function(handle)
+                                updateOffsets(N.cursorGap,N.cursorGap)
+                                saveLauncher(nil,nil)
+                                N.syncLauncher()
+                                N.prefs.optionsPlace=nil
+                                if handle and handle.ResetPlace then handle:ResetPlace() end
+                                notice(T("툴팁 간격과 창·아이콘 위치를 초기화했습니다.","Tooltip offsets, icon and window position reset."))
+                            end,
+                        },
+                        {
+                            kind="donate",
+                            key="donate",
+                            text={"후원","Support"},
+                        },
+                    },
+                },
+            },
+        },
+        {
+            key="units",
+            text={"유닛","Units"},
+            help={"유닛 정보·길드 메모 설정 (관리자 메모는 권한 필요)",
+                "Unit details & guild notes (officer notes need permission)"},
+            sections={
+                {
+                    column=1,
+                    text={"캐릭터와 자원","Character and resources"},
+                    rows={
+                        toggleRow("hideGuild","길드와 계급","Guild and rank"),
+                        toggleRow("hideTalent","특성과 투자 포인트","Talents and points"),
+                        toggleRow("partyInspect","파티·공격대만 조회","Inspect group only"),
+                        toggleRow("hideHealth","생명력","Health"),
+                        toggleRow("hidePower","마나와 자원","Mana and power"),
+                        toggleRow("hideCast","시전 진행도","Cast progress"),
+                        toggleRow("compactVitals","생명력·자원 수치 축약","Short health and power values"),
+                        toggleRow("hidePvpText","PvP 문구 표시","PvP text"),
+                        toggleRow("hideFrameHint","유닛 프레임 우클릭 안내","Unit frame right-click hint"),
+                    },
+                },
+                {
+                    column=2,
+                    text={"상태와 효과","Status and effects"},
+                    rows={
+                        toggleRow("hideStatus","상태와 징표","Status and marks"),
+                        toggleRow("hideBuffs","버프","Buffs"),
+                        toggleRow("hideDebuffs","디버프","Debuffs"),
+                        toggleRow("ownAuras","내가 건 효과만","My effects only"),
+                        toggleRow("hideTargetedBy","이 유닛을 선택한 파티원","Targeted by group"),
+                        toggleRow("showSpeed","첫 화면에 이동 속도","Speed on main card"),
+                        toggleRow("foreignMapOnly","파티원 위치는 다른 지도만","Group locations on other maps only",function() return not hasMapAPI() end),
+                        toggleRow("showGuildMemberNote","길드원 공개 메모","Public guild notes",function() return not guildNotes() end),
+                        toggleRow("showGuildOfficerNote","권한이 있는 길드 관리자 메모","Officer notes with permission",function() return not officerNotes() end),
+                    },
+                },
+            },
+        },
+        {
+            key="items",
+            text={"아이템","Items"},
+            help={"아이템·주문·화폐 확장 정보 설정",
+                "Extra item, spell & currency details"},
+            sections={
+                {
+                    column=1,
+                    text={"아이템 정보","Item details"},
+                    rows={
+                        toggleRow("hideIcon","아이템·주문 아이콘","Item and spell icons"),
+                        toggleRow("hideItemLevel","아이템 레벨","Item level"),
+                        toggleRow("hideOwned","보유 수량","Owned quantity"),
+                        toggleRow("hideStack","겹침 한도","Stack limit"),
+                        toggleRow("hideSource","획득처","Sources"),
+                        toggleRow("hidePrices","가격과 시세","Prices"),
+                    },
+                },
+                {
+                    column=2,
+                    text={"출처와 부가 정보","Sources and extras"},
+                    rows={
+                        toggleRow("hideCaster","효과 시전자","Aura caster"),
+                        toggleRow("showIDs","첫 화면에 ID","IDs on main card"),
+                        toggleRow("showExpansionIcon","확장팩 아이콘","Expansion icon",function() return not hasExpansionAPI() end),
+                        toggleRow("showEnchantInfo","마법부여 상세 정보","Enchantment details",function() return not hasEnchantAPI() end),
+                        toggleRow("showBattlePetLevel","전투 애완동물 레벨","Battle pet level",function() return not hasBattlePetAPI() end),
+                        toggleRow("hideCurrencyHint","화폐 설정 안내","Currency settings hint",function() return not hasCurrencyHintAPI() end),
+                    },
+                },
+            },
+        },
+        {
+            key="display",
+            text={"위치·제한","Display"},
+            help=displayHelpText,
+            sections={
+                {
+                    column=1,
+                    text={"마우스와 숨김 조건","Cursor and visibility"},
+                    rows={
+                        {
+                            kind="number",
+                            key="offsetX",
+                            text={"마우스 가로 간격","Horizontal offset"},
+                            min=0,max=60,step=1,bigStep=5,
+                            get=function() return offset(N.prefs.offsetX) end,
+                            set=function(v)
+                                N.prefs.offsetX=offset(v)
+                                updateOffsets()
+                                N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="number",
+                            key="offsetY",
+                            text={"마우스 세로 간격","Vertical offset"},
+                            min=0,max=60,step=1,bigStep=5,
+                            get=function() return offset(N.prefs.offsetY) end,
+                            set=function(v)
+                                N.prefs.offsetY=offset(v)
+                                updateOffsets()
+                                N.dirty=true
+                            end,
+                        },
+                        choiceRow("hideInCombat","전투 중 숨김","Hide in combat",filterOptions),
+                        choiceRow("hideInInstance","인스턴스에서 숨김","Hide in instances",filterOptions),
+                        choiceRow("hideAlways","항상 숨김","Always hide",filterOptions),
+                        choiceRow("hideInInstanceCombat","인스턴스 전투 중 숨김","Hide in instance combat",filterOptions),
+                        {
+                            kind="action",
+                            key="cursor",
+                            text=function()
+                                return N.prefs.forceCursor and T("위치 규칙 복원","Restore rules") or T("마우스 따라가기","Follow cursor")
+                            end,
+                            tone="steel",
+                            run=function()
+                                selectAnchor("cursor",not N.prefs.forceCursor)
+                                N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="reset",
+                            text={"간격 기본값 복원","Reset offsets"},
+                            tone="steel",
+                            icon="reset",
+                            run=function()
+                                updateOffsets(N.cursorGap,N.cursorGap)
+                                N.dirty=true
+                            end,
+                        },
+                    },
+                },
+                {
+                    column=2,
+                    text={"설정 프로필","Profiles"},
+                    rows={
+                        {
+                            kind="choice",
+                            key="slot",
+                            text={"프로필 선택","Profile slot"},
+                            list=false,
+                            options=slotOptions,
+                            get=function() return state.slot end,
+                            set=function(v)
+                                state.confirm=nil
+                                state.slot=math.max(1,math.min(slotCount(),math.floor(N.num(v) or 1)))
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="save",
+                            text={"현재 설정 저장","Save current settings"},
+                            tone="steel",
+                            icon="save",
+                            run=function() profileAction("save") end,
+                        },
+                        {
+                            kind="action",
+                            key="load",
+                            text={"선택한 프로필 적용","Load selected profile"},
+                            tone="green",
+                            run=function() profileAction("load") end,
+                        },
+                        {
+                            kind="action",
+                            key="copy",
+                            text=function()
+                                return T("저장한 설정 복사","Copy saved profile").." → "..profileName(state.slot%slotCount()+1)
+                            end,
+                            tone="steel",
+                            icon="copy",
+                            run=function() profileAction("copy") end,
+                        },
+                        {
+                            kind="action",
+                            key="defaults",
+                            text={"현재 툴팁 설정 초기화","Reset current tooltip settings"},
+                            tone="red",
+                            icon="reset",
+                            run=function() profileAction("defaults") end,
+                        },
+                        {
+                            kind="note",
+                            key="profileHint",
+                            lines=2,
+                            text={"프로필에는 툴팁 표시 설정만 저장됩니다.\n전체 스킨, 시세와 기록은 유지됩니다.",
+                                "Profiles save tooltip display settings only.\nShared skins, prices and history stay unchanged."},
+                        },
+                    },
+                },
+            },
+        },
+        {
+            key="rules",
+            text={"상황별","Rules"},
+            help=rulesHelpText,
+            sections={
+                {
+                    column=1,
+                    text={"상황별 위치","Placement rules"},
+                    rows={
+                        {
+                            kind="choice",
+                            key="scene",
+                            text={"적용 상황","Situation"},
+                            list=false,
+                            options=function()
+                                local out=choiceListFor("scene")
+                                if N.prefs.airborneOnly then
+                                    for i=1,#out do
+                                        if out[i].value=="skyriding" then
+                                            out[i]={value="skyriding",text={"하늘비행 중","In flight"}}
+                                        end
+                                    end
+                                end
+                                return out
+                            end,
+                            get=function() return state.scene end,
+                            set=function(v) state.scene=v end,
+                        },
+                        {
+                            kind="choice",
+                            key="source",
+                            text={"툴팁 출처","Source"},
+                            list=false,
+                            options=choiceListFor("source"),
+                            get=function() return state.source end,
+                            set=function(v) state.source=v end,
+                        },
+                        {
+                            kind="toggle",
+                            key="ruleEnabled",
+                            text={"위치 규칙 사용","Use placement rule"},
+                            get=function()
+                                local rule=currentRule(false)
+                                return rule~=nil and not rule.disabled
+                            end,
+                            set=function(on)
+                                local rule=currentRule(true)
+                                if on then rule.disabled=nil else rule.disabled=true end
+                                N.prefs.forceCursor=false
+                                N.anchorRevision=N.anchorRevision+1
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="choice",
+                            key="position",
+                            text={"위치 방식","Placement"},
+                            list=false,
+                            options=choiceListFor("position"),
+                            get=function()
+                                local rule=currentRule(false)
+                                return rule and rule.position or "inherit"
+                            end,
+                            set=function(v)
+                                local rule,rules=currentRule(true)
+                                N.anchorRevision=N.anchorRevision+1
+                                N.prefs.forceCursor=false
+                                if v=="inherit" then
+                                    rules[state.source]=nil
+                                else
+                                    rule.position=v
+                                end
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="choice",
+                            key="point",
+                            text={"배치 기준점","Anchor point"},
+                            list=false,
+                            options=function()
+                                local rule=currentRule(false)
+                                if rule and rule.position=="game" then
+                                    return {{value="game",text={"게임 지정","Game"}}}
+                                end
+                                return choiceListFor("point")
+                            end,
+                            get=function()
+                                local rule=currentRule(false)
+                                if rule and rule.position=="game" then return "game" end
+                                return (rule and rule.point) or "auto"
+                            end,
+                            set=function(v)
+                                local rule=currentRule(false)
+                                if rule and rule.position=="game" then
+                                    notice(T("게임 위치에서는 게임이 기준점과 간격을 정합니다.","The game chooses the anchor and offsets in Game mode."))
+                                    return
+                                end
+                                rule=currentRule(true)
+                                rule.point=(v~="auto" and v~="game") and v or nil
+                                N.prefs.forceCursor=false
+                                N.anchorRevision=N.anchorRevision+1
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="number",
+                            key="horizontal",
+                            text={"가로 위치·간격","Horizontal"},
+                            min=0,max=100,step=1,bigStep=5,
+                            get=function()
+                                local rule=currentRule(false)
+                                if rule and rule.position=="fixed" then
+                                    return math.floor((rule.x or .7)*100+.5)
+                                end
+                                return (rule and rule.offsetX) or N.prefs.offsetX or N.cursorGap
+                            end,
+                            set=function(v)
+                                local rule=currentRule(false)
+                                if rule and rule.position=="game" then
+                                    notice(T("게임 위치에서는 게임이 기준점과 간격을 정합니다.","The game chooses the anchor and offsets in Game mode."))
+                                    return
+                                end
+                                rule=currentRule(true)
+                                if rule.position=="fixed" then
+                                    rule.x=math.max(0,math.min(1,v/100))
+                                else
+                                    if rule.position~="parent" then rule.position="cursor" end
+                                    rule.offsetX=math.max(0,math.min(60,math.floor(v)))
+                                end
+                                N.prefs.forceCursor=false
+                                N.anchorRevision=N.anchorRevision+1
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                            format=function(v)
+                                local rule=currentRule(false)
+                                if rule and rule.position=="game" then return T("게임 지정","Game") end
+                                if rule and rule.position=="fixed" then return tostring(math.floor(v)).."%" end
+                                return tostring(math.min(60,math.floor(v)))
+                            end,
+                        },
+                        {
+                            kind="number",
+                            key="vertical",
+                            text={"세로 위치·간격","Vertical"},
+                            min=0,max=100,step=1,bigStep=5,
+                            get=function()
+                                local rule=currentRule(false)
+                                if rule and rule.position=="fixed" then
+                                    return math.floor((rule.y or .2)*100+.5)
+                                end
+                                return (rule and rule.offsetY) or N.prefs.offsetY or N.cursorGap
+                            end,
+                            set=function(v)
+                                local rule=currentRule(false)
+                                if rule and rule.position=="game" then
+                                    notice(T("게임 위치에서는 게임이 기준점과 간격을 정합니다.","The game chooses the anchor and offsets in Game mode."))
+                                    return
+                                end
+                                rule=currentRule(true)
+                                if rule.position=="fixed" then
+                                    rule.y=math.max(0,math.min(1,v/100))
+                                else
+                                    if rule.position~="parent" then rule.position="cursor" end
+                                    rule.offsetY=math.max(0,math.min(60,math.floor(v)))
+                                end
+                                N.prefs.forceCursor=false
+                                N.anchorRevision=N.anchorRevision+1
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                            format=function(v)
+                                local rule=currentRule(false)
+                                if rule and rule.position=="game" then return T("게임 지정","Game") end
+                                if rule and rule.position=="fixed" then return tostring(math.floor(v)).."%" end
+                                return tostring(math.min(60,math.floor(v)))
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="resetRule",
+                            text={"이 위치 규칙 지우기","Clear placement"},
+                            tone="steel",
+                            icon="reset",
+                            run=function()
+                                local _,rules=currentRule(false)
+                                if rules then rules[state.source]=nil end
+                                N.prefs.forceCursor=false
+                                N.anchorRevision=N.anchorRevision+1
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                        },
+                    },
+                },
+                {
+                    column=2,
+                    text={"규칙 관리와 숨김","Rules and visibility"},
+                    rows={
+                        {
+                            kind="choice",
+                            key="hideKind",
+                            text={"숨길 유형 선택","Choose type"},
+                            list=false,
+                            options=choiceListFor("hideKind"),
+                            get=function() return state.hideKind end,
+                            set=function(v) state.hideKind=v end,
+                        },
+                        {
+                            kind="toggle",
+                            key="toggleKind",
+                            text={"선택 유형 숨김","Hide this type"},
+                            get=function()
+                                local set=N.prefs.hiddenTypes and N.prefs.hiddenTypes[state.scene]
+                                return set~=nil and set[state.hideKind]==true
+                            end,
+                            set=function(on)
+                                local p=N.prefs
+                                if type(p.hiddenTypes)~="table" then p.hiddenTypes={} end
+                                local set=p.hiddenTypes[state.scene] or {}
+                                set[state.hideKind]=on and true or nil
+                                p.hiddenTypes[state.scene]=set
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="clearHidden",
+                            text={"이 상황의 추가 숨김 해제","Clear extra filters"},
+                            tone="steel",
+                            icon="clear",
+                            run=function()
+                                if type(N.prefs.hiddenTypes)=="table" then
+                                    N.prefs.hiddenTypes[state.scene]=nil
+                                end
+                                if N.active and N.active.sceneDue then N.active.sceneDue=0 end
+                                N.dirty=true
+                            end,
+                        },
+                        choiceRow("revealKey","숨김 일시 해제","Show while held"),
+                        toggleRow("airborneOnly","하늘비행은 비행 중에만","Only while airborne"),
+                    },
+                },
+            },
+        },
+        {
+            key="auras",
+            text={"효과·점수","Auras"},
+            help={"버프·디버프 줄 수·우선순위 및 장비 점수 설정",
+                "Aura rows, priority & gear score options"},
+            sections={
+                {
+                    column=1,
+                    text={"버프와 디버프","Auras"},
+                    rows={
+                        numberRow("auraRows","효과 줄 수","Aura rows"),
+                        numberRow("auraSize","효과 아이콘 크기","Aura size"),
+                        numberRow("auraGap","아이콘 사이 간격","Aura gap"),
+                        choiceRow("auraPriority","효과 우선순위","Aura priority"),
+                        toggleRow("plainCaster","시전자 단색 표시","Plain caster name"),
+                        numberRow("auraOffset","자원바와 간격 조정","Aura offset"),
+                    },
+                },
+                {
+                    column=2,
+                    text={"장비와 탈것","Gear and mounts"},
+                    rows={
+                        choiceRow("gearScore","장비 점수 방식","Gear score"),
+                        toggleRow("noGearColor","장비 점수 단색 표시","Plain gear values"),
+                        toggleRow("mountMissingOnly","미수집 탈것만 획득처","Missing mounts only"),
+                    },
+                },
+            },
+        },
+        {
+            key="icons",
+            text={"아이콘","Icons"},
+            help={"제목 아이콘·테두리·보유 수량 표시 설정",
+                "Header icon, border & item count options"},
+            sections={
+                {
+                    column=1,
+                    text={"제목 아이콘","Header icon"},
+                    rows={
+                        choiceRow("iconMode","아이콘 조건","Show icon"),
+                        numberRow("iconSize","아이콘 크기","Icon size"),
+                        choiceRow("iconSide","제목 옆 위치","Title side"),
+                        numberRow("iconGap","글자와 간격","Text gap"),
+                        numberRow("iconY","위아래 조정","Vertical trim"),
+                    },
+                },
+                {
+                    column=2,
+                    text={"테두리와 수량","Border and counts"},
+                    rows={
+                        toggleRow("noIconBorder","테두리 제거","No border"),
+                        toggleRow("noIconCount","아이콘 숫자 제거","No stack count"),
+                        choiceRow("stockView","보유 수량 구분","Item counts"),
+                        toggleRow("stockOnShift","Shift를 누를 때만 수량 표시","Count only with Shift"),
+                    },
+                },
+            },
+        },
+        {
+            key="profiles",
+            text={"프로필","Profiles"},
+            help={"가져온 설정은 새 칸에 저장 (이름·시세·메모 제외)",
+                "Imports save to a new slot (excludes names, prices & notes)"},
+            sections={
+                {
+                    column=1,
+                    text={"개인 프로필","Local profiles"},
+                    rows={
+                        {
+                            kind="choice",
+                            key="profileSlot",
+                            text={"프로필 선택","Profile"},
+                            list=false,
+                            options=slotOptions,
+                            get=function() return state.slot end,
+                            set=function(v)
+                                state.confirm=nil
+                                state.slot=math.max(1,math.min(slotCount(),math.floor(N.num(v) or 1)))
+                            end,
+                        },
+                        {
+                            kind="edit",
+                            key="create",
+                            text={"새 이름으로 저장","Save as new"},
+                            maxLetters=48,
+                            placeholder={"이름 입력 후 Enter","Enter name + Enter"},
+                            get=function() return "" end,
+                            set=function(val)
+                                if val~="" then notice(editProfile("create",val)) end
+                            end,
+                        },
+                        {
+                            kind="edit",
+                            key="rename",
+                            text={"사용자 프로필 이름 변경","Rename custom profile"},
+                            maxLetters=48,
+                            placeholder={"새 이름 입력","New name"},
+                            enabled=function() return state.slot>3 end,
+                            get=function() return state.slot>3 and profileName(state.slot) or "" end,
+                            set=function(val)
+                                notice(editProfile("rename",val))
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="profileSave",
+                            text={"현재 설정 저장","Save current"},
+                            tone="steel",
+                            icon="save",
+                            run=function() profileAction("save") end,
+                        },
+                        {
+                            kind="action",
+                            key="profileLoad",
+                            text={"선택한 설정 적용","Apply selected"},
+                            tone="green",
+                            run=function() profileAction("load") end,
+                        },
+                    },
+                },
+                {
+                    column=2,
+                    text={"복사와 공유","Copy and share"},
+                    rows={
+                        {
+                            kind="action",
+                            key="profileCopy",
+                            text=function()
+                                return T("다음 칸에 복사","Copy into next").." → "..profileName(state.slot%slotCount()+1)
+                            end,
+                            tone="steel",
+                            icon="copy",
+                            run=function() profileAction("copy") end,
+                        },
+                        {
+                            kind="action",
+                            key="export",
+                            text={"현재 설정 내보내기","Export current"},
+                            tone="steel",
+                            icon="copy",
+                            run=openExportPopup,
+                        },
+                        {
+                            kind="edit",
+                            key="import",
+                            text={"문자열 가져오기","Import text"},
+                            maxLetters=profileLimit+1,
+                            placeholder={"BayzUI-Tooltip/1 ...","BayzUI-Tooltip/1 ..."},
+                            get=function() return "" end,
+                            set=function(val)
+                                if val~="" then notice(editProfile("import",val)) end
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="profileDefaults",
+                            text={"현재 설정 초기화","Reset current"},
+                            tone="red",
+                            icon="reset",
+                            run=function() profileAction("defaults") end,
+                        },
+                    },
+                },
+            },
+        },
+        {
+            key="style",
+            text={"꾸미기","Style"},
+            help=styleHelpText,
+            sections={
+                {
+                    column=1,
+                    text={"꾸미기","Appearance"},
+                    rows=styleLeftRows,
+                },
+                {
+                    column=2,
+                    text=function()
+                        local dpage=designs[state.designIndex]
+                        return dpage and T(dpage.ko,dpage.en) or T("세부 설정","Details")
+                    end,
+                    rows=styleRightRows,
+                },
+            },
+        },
+    }
+end
+
+local function ensureSettings()
+    if settingsWin then return settingsWin end
+    local lib=rawget(_G,"BayzUISettings")
+    if type(lib)~="table" or type(lib.New)~="function" then return nil end
+    settingsWin=lib.New({
+        name="BayzUIReadoutPreferences",
+        title={"BayzUI - 툴팁 설정","BayzUI - Tooltip Settings"},
+        subtitle={"제목을 끌어 창 이동  ·  설정은 변경 즉시 적용","Drag the title to move this window. Changes apply immediately."},
+        icon=iconPath,
+        accent=accentColor,
+        media=media,
+        text=T,
+        place=function() return N.prefs and N.prefs.optionsPlace end,
+        onMove=function(p,rp,x,y)
+            if N.prefs then N.prefs.optionsPlace={p,rp,x,y} end
+        end,
+        onShow=function()
+            if page and page:IsShown() then page:Hide() end
+        end,
+        onHide=function()
+            state.confirm=nil
+            state.clearCacheConfirm=nil
+        end,
+        tabs=buildTabs(),
+    })
+    N.settingsWin=settingsWin
+    return settingsWin
+end
+
+local function config()
+    local win=ensureSettings()
+    if not win then return end
+    win:Toggle()
+end
+
 local function commands(input)
     local cmd=(input or ""):lower():match("^%s*(.-)%s*$")
     local dx,dy=cmd:match("^offset%s+([+-]?%d+)%s+([+-]?%d+)$")
     if cmd=="cursor" or cmd=="마우스" or dx then
         if dx then updateOffsets(tonumber(dx),tonumber(dy))
         else selectAnchor("cursor",true) end
-        if settings then refresh() end
+        if settingsWin then settingsWin:Refresh() end
     elseif cmd=="detail" or cmd=="상세" then N.api.OpenDetails()
     elseif cmd=="check" then N.checkRuntime()
     elseif cmd=="stats" or cmd=="진단" then stats()
@@ -1668,14 +2345,15 @@ local function commands(input)
         N.prefs.x=math.max(0,math.min(1,x/scale/w))
         N.prefs.y=math.max(0,math.min(1,y/scale/h))
         selectAnchor("fixed")
-        if settings then refresh() end
+        if settingsWin then settingsWin:Refresh() end
     elseif cmd=="ko" or cmd=="en" or cmd=="auto" then
         N.prefs.language=({ko="koKR",en="enUS"})[cmd] or "auto";N.load()
-        if settings then refresh() end
+        if settingsWin then settingsWin:Refresh() end
+        if gameEntryHandle and gameEntryHandle.Refresh then gameEntryHandle.Refresh() end
     elseif cmd=="donate" or cmd=="후원" then
         local lib=rawget(_G,"BayzUISettings")
         if type(lib)=="table" and type(lib.OpenDonate)=="function" then
-            lib.OpenDonate({icon="Interface\\AddOns\\BayzUI-Tooltip\\Media\\Icon",text=T})
+            lib.OpenDonate({icon=iconPath,text=T})
         end
     else config() end
 end

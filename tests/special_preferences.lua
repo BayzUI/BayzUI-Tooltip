@@ -1,23 +1,21 @@
-local methods=getmetatable(UIParent).__index
-function methods:SetAutoFocus(v) self.auto=v end
-function methods:SetFocus() self.active=true end
-function methods:ClearFocus() self.active=false end
-function methods:HighlightText() self.selection=self:GetText() end
 login()
 local p=N.prefs
 A.Options()
 local win=BayzUIReadoutPreferences
+local h=N.settingsWin
+local st=N.settingsState
 local function control(key)
-    for _,b in ipairs(win.actions) do if b.spec and b.spec[1]==key then return b end end
-    error("missing control "..key)
+    local b=h:Row(key)
+    assert(b,"missing control "..key)
+    return b
 end
-local function change(key) control(key).run() end
-local function tab(i) win.tabs[i].run() end
-tab(5)
+local function change(key) control(key).press() end
+local function tab(k) h:SelectTab(k) end
+tab("rules")
 change("airborneOnly")
 expect(p.airborneOnly)
 for _,scene in ipairs({"combat","instance","instanceCombat","challenge","challengeCombat","skyriding"}) do
-    change("scene");eq(win.scene,scene)
+    change("scene");eq(st.scene,scene)
     if scene=="challenge" or scene=="challengeCombat" or scene=="skyriding" then
         change("ruleEnabled")
         local rule=p.anchors[scene].all
@@ -37,7 +35,7 @@ for _,scene in ipairs({"combat","instance","instanceCombat","challenge","challen
         if scene=="challengeCombat" then change("ruleEnabled") end
     end
 end
-tab(9)
+tab("style")
 local keys={
     [325]="hideKeyReward",[326]="hideKeyTime",[327]="hideKeyAffix",[328]="rewriteKeystone",
     [333]="noMawID",[339]="noGlyphID",[351]="noPetAbilityID",[352]="noAppearanceBorder",
@@ -46,25 +44,37 @@ local keys={
     [359]="hideConduitLevel",[360]="noConduitID",[361]="noEssenceBorder",[362]="noEssenceID",
     [363]="noRuneforgeBorder",[364]="noRuneforgeID",[232]="hideJournalCompare",[10]="hideForces"
 }
+local labelToKey={
+    ["완료·주간 보상 레벨"]="hideKeyReward",["쐐기돌 제한 시간"]="hideKeyTime",["상세 보기 속성 설명"]="hideKeyAffix",
+    ["쐐기돌 설명 재구성"]="rewriteKeystone",["나락 능력 ID"]="noMawID",["문양 ID"]="noGlyphID",
+    ["애완동물 기술 ID"]="noPetAbilityID",["형상 원본 품질 테두리"]="noAppearanceBorder",
+    ["형상 원본 아이템 ID"]="noAppearanceID",["환영 색상 테두리"]="noIllusionBorder",
+    ["환영 ID"]="noIllusionID",["형상 세트 품질 테두리"]="noWardrobeSetBorder",
+    ["형상 세트 ID"]="noWardrobeSetID",["도관 품질 테두리"]="noConduitBorder",
+    ["도관 아이템 레벨"]="hideConduitLevel",["도관 ID"]="noConduitID",
+    ["정수 품질 테두리"]="noEssenceBorder",["아제라이트 정수 ID"]="noEssenceID",
+    ["룬벼리기 테두리"]="noRuneforgeBorder",["룬벼리기 능력 ID"]="noRuneforgeID",
+    ["모험 안내서 착용 비교"]="hideJournalCompare",["적 병력 기여도"]="hideForces",
+    ["쐐기돌 평점"]="ratingMode",
+}
 local count,score=0,false
-for page=1,win.designCount do
-    for _,b in ipairs(win.actions) do
-        local key=b.spec and b.spec[1]
-        if key=="ratingMode" then
-            eq(p.ratingMode,"both")
-            for _,mode in ipairs({"score","best","off","both","score"}) do b.run();eq(p.ratingMode,mode) end
-            score=true
-        elseif key then
-            for id,k in pairs(keys) do
-                if key==k then
-                    eq(p[key],false,key)
-                    local positive=key=="rewriteKeystone"
-                    eq(b.value:GetText(),positive and "끔" or "켬",key)
-                    b.run()
-                    eq(p[key],true,key)
-                    eq(b.value:GetText(),positive and "켬" or "끔",key)
-                    count=count+1
-                end
+for _=1,st.designCount do
+    for slotIdx=1,13 do
+        local b=h:Row("style_"..slotIdx)
+        if b and b.on then
+            local key=labelToKey[b.label:GetText() or ""]
+            if key=="ratingMode" then
+                eq(p.ratingMode,"both")
+                for _,mode in ipairs({"score","best","off","both","score"}) do b.press();eq(p.ratingMode,mode) end
+                score=true
+            elseif key then
+                eq(p[key],false,key)
+                local positive=key=="rewriteKeystone"
+                eq(b.value:GetText(),positive and "끔" or "켬",key)
+                b.press()
+                eq(p[key],true,key)
+                eq(b.value:GetText(),positive and "켬" or "끔",key)
+                count=count+1
             end
         end
     end
@@ -72,15 +82,16 @@ for page=1,win.designCount do
 end
 eq(count,22)
 expect(score)
-tab(8);change("export")
-local code=win.exportData
+tab("profiles");change("export")
+local code=st.lastExport
 for _,key in pairs(keys) do has(key.."=true",code) end
 has("airborneOnly=true",code);has("ratingMode=score",code)
-win.dismissExport()
-change("defaults");change("defaults")
+if BayzUISettingsDonateDialog then BayzUISettingsDonateDialog:Hide() end
+change("profileDefaults");change("profileDefaults")
 for _,key in pairs(keys) do eq(p[key],false,key) end
 expect(not p.airborneOnly)
-change("import");win.editor:SetText(code);win.editor:dispatch("OnEnterPressed");change("load")
+local imp=control("import")
+imp.edit:SetText(code);imp.edit:dispatch("OnEnterPressed");change("profileLoad")
 for _,key in pairs(keys) do eq(p[key],true,key) end
 expect(p.airborneOnly);eq(p.ratingMode,"score")
 eq(p.anchors.challengeCombat.all.disabled,true)
@@ -98,24 +109,26 @@ for _,k in ipairs(scenes) do
         p.hiddenTypes[k][src]=true
     end
 end
-change("export");local long=win.exportData;win.dismissExport()
-local previous=win.slot
-change("import");win.editor:SetText(long);win.editor:dispatch("OnEnterPressed")
-expect(win.slot~=previous,"profile length "..#long.." could not be imported")
-change("defaults");change("defaults");change("load")
+change("export");local long=st.lastExport
+if BayzUISettingsDonateDialog then BayzUISettingsDonateDialog:Hide() end
+local previous=st.slot
+imp.edit:SetText(long);imp.edit:dispatch("OnEnterPressed")
+expect(st.slot~=previous,"profile length "..#long.." could not be imported")
+change("profileDefaults");change("profileDefaults");change("profileLoad")
 eq(p.anchors.skyriding.other.point,"BOTTOMRIGHT");expect(p.hiddenTypes.challengeCombat.chat)
 
 for _,invalid in ipairs({long.." bad=1",long.." "..string.rep("a",33000),
     (long:gsub("point=BOTTOMRIGHT","point=NOTREAL",1)),(long:gsub("disabled=true","disabled=1",1))}) do
-    local selected=win.slot
-    change("import");win.editor:SetText(invalid);win.editor:dispatch("OnEnterPressed")
-    eq(win.slot,selected)
+    local selected=st.slot
+    imp.edit:SetText(invalid);imp.edit:dispatch("OnEnterPressed")
+    eq(st.slot,selected)
     eq(p.anchors.skyriding.other.point,"BOTTOMRIGHT")
 end
-local function press(key)win:dispatch("OnGamePadButtonDown",key)end
-tab(5)
+local function press(key) win:dispatch("OnGamePadButtonDown",key) end
+tab("rules")
+control("scene"):dispatch("OnEnter")
 expect(control("scene").selected.on)
-eq(win.scene,"skyriding")
+eq(st.scene,"skyriding")
 for _=1,2 do press("PADDDOWN") end
 expect(control("ruleEnabled").selected.on)
 local selectedRule=p.anchors.skyriding.all
@@ -126,10 +139,11 @@ press("PADDRIGHT");eq(selectedRule.point,nil)
 press("PADDLEFT");eq(selectedRule.point,"BOTTOMRIGHT")
 fire("GAME_PAD_DISCONNECTED");press("PADDRIGHT");eq(selectedRule.point,"BOTTOMRIGHT")
 fire("GAME_PAD_CONNECTED")
-tab(9)
-press("PADDLEFT");eq(win.designIndex,win.designCount)
+tab("style")
+control("category"):dispatch("OnEnter")
+press("PADDLEFT");eq(st.designIndex,st.designCount)
 expect(control("category").selected.on)
-press("PADDDOWN");expect(control("noAppearanceBorder").selected.on)
+press("PADDDOWN");expect(control("style_1").selected.on)
 press("PAD1");eq(p.noAppearanceBorder,false)
 press("PAD1");eq(p.noAppearanceBorder,true)
 report=report..", D-pad and full profile "..#long.." bytes"

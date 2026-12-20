@@ -27,7 +27,7 @@ expect(card.x>mx)
 local sizes,shows=card.sizes,card.shows
 A.Options()
 local win=BayzUIReadoutPreferences
-win.tabs[4].run()
+N.settingsWin:SelectTab("display")
 win:SetSize(760,463)
 win:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",881,265)
 step(1)

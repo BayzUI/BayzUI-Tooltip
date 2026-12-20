@@ -39,6 +39,9 @@ for _,inParty in ipairs({false,true}) do
         eq(calls,before+1,"foreign, private, trade and oversized links");closed()
 
         go(ChatFrame1,a);confirm(ChatFrame1,100001)
+        go(ChatFrame1,"trade:Player-1:7411:300:300:AAAA");step(1);closed()
+
+        go(ChatFrame1,a);confirm(ChatFrame1,100001)
         go(other,b);step(1);confirm(other,100002)
         gone(ChatFrame1,a);step(3);confirm(other,100002)
         gone(other,b);stop()

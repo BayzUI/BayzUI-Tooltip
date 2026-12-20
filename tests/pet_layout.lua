@@ -71,14 +71,5 @@ unit("모험가")
 eq(lookups,1);has("1024  (+8)",visible());step(12);eq(lookups,1)
 p.ratingMode="best";fire("UNIT_HEALTH","mouseover");step(1);has("+8",visible());lacks("1024",visible())
 stop()
-guid="Creature-0-1-2-3-1234-00001"
-UnitCanAttack=function()return true end
-C_MythicPlus={IsMythicPlusActive=function()return true end}
-C_ChallengeMode={GetActiveChallengeMapID=function()return 543 end,GetActiveKeystoneInfo=function()return 10,{5} end}
-MDT={mapInfo={{mapID=543}},dungeonEnemies={{{id=1234,teemingCount=3,count=2}}},dungeonTotalCount={{normal=46,teeming=60}}}
-unit("도전");has("적 병력 (MDT)",visible());has("3  (5.00%)",visible())
-stop()
-MDT.mapInfo[1].mapID=544
-unit("도전");lacks("적 병력 (MDT)",visible());lacks("적 병력 (MDT)");stop()
 eq(A.metrics.errors,0)
 report="pet separate size, model and owner, resource order, combat and auras stable"

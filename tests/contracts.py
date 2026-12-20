@@ -21,7 +21,9 @@ def build(rt):
     paths=list(PATHS)
     assert paths and paths[0]=="Next/Session.lua" and paths[-1]=="Next/Driver.lua"
     assert len(paths)==len(set(paths)) and set(paths)=={p.relative_to(ROOT).as_posix() for p in (ROOT/"Next").glob("*.lua")}
-    lua=[(name,source(name)) for name in paths]
+    libs=[("Libs/BayzUILook/Look.lua",source("Libs/BayzUILook/Look.lua")),
+          ("Libs/BayzUISettings/Settings.lua",source("Libs/BayzUISettings/Settings.lua"))]
+    lua=libs+[(name,source(name)) for name in paths]
     setup=source("tests/client.lua")
     support=source("tests/fixture.lua")
     cases=source("tests/conditions.lua")

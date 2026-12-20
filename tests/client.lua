@@ -1,4 +1,9 @@
 clock,frames,post,callbacks,owner=0,{},{},{},{}
+gamepadEnabled=true
+C_GamePad={IsEnabled=function() return gamepadEnabled end}
+local focusedEdit
+function GetCurrentKeyBoardFocus() return focusedEdit end
+function EditBoxHasFocus() return focusedEdit~=nil end
 function GetTime() return clock end
 function GetServerTime() return 1797000000+math.floor(clock) end
 function GetLocale() return "koKR" end
@@ -11,15 +16,55 @@ secret=setmetatable({},{__tostring=function() error("secret") end,__concat=funct
 SlashCmdList={}
 local methods={}
 local function nothing() end
-for name in ("SetFrameStrata SetFrameLevel SetClampedToScreen SetMovable SetToplevel SetColorTexture SetTexture SetTexCoord SetAlphaGradient SetTextColor SetJustifyH SetJustifyV SetWordWrap SetNonSpaceWrap SetFontObject SetAllPoints SetNormalFontObject SetHighlightTexture SetVertexColor EnableMouseWheel RegisterForDrag StartMoving StopMovingOrSizing SetUserPlaced RegisterForClicks SetScriptFake SetUnit ClearModel SetPortraitZoom SetScaleFake SetDrawLayer SetHitRectInsets"):gmatch("%S+") do methods[name]=nothing end
+for name in ("SetFrameStrata SetFrameLevel SetClampedToScreen SetMovable SetToplevel SetColorTexture SetTexture SetTexCoord SetAlphaGradient SetTextColor SetJustifyH SetJustifyV SetWordWrap SetNonSpaceWrap SetFontObject SetAllPoints SetNormalFontObject SetHighlightTexture SetVertexColor EnableMouseWheel RegisterForDrag StartMoving StopMovingOrSizing SetUserPlaced RegisterForClicks SetScriptFake SetUnit ClearModel SetPortraitZoom SetScaleFake SetDrawLayer SetHitRectInsets SetMotionScriptsWhileDisabled SetSpacing SetBlendMode SetShadowOffset SetShadowColor SetMaxLetters SetAutoFocus SetIgnoreParentScale SetIgnoreParentAlpha SetTextInsets SetHyperlinksEnabled CopyFontObject"):gmatch("%S+") do methods[name]=nothing end
 function methods:SetScript(k,fn) self.script[k]=fn end
 function methods:HasScript(k) return true end
 function methods:HookScript(k,fn) self.script[k]=fn end
 function methods:RegisterEvent(k) self.events[k]=true end
 function methods:UnregisterEvent(k) self.events[k]=nil end
+function methods:UnregisterAllEvents() self.events={} end
 function methods:EnableMouse(b) self.mouse=b end
 function methods:EnableGamePadButton(b) self.pad=b end
 function methods:SetPropagateKeyboardInput(b) self.propagate=b end
+function methods:Enable() self.disabled=false end
+function methods:Disable() self.disabled=true end
+function methods:SetEnabled(b) self.disabled=not b end
+function methods:IsEnabled() return not self.disabled end
+function methods:SetShown(b) if b then self:Show() else self:Hide() end end
+function methods:Raise() self.raised=(self.raised or 0)+1 end
+function methods:GetScale() return self.scale or 1 end
+function methods:SetScale(s) self.scale=s end
+function methods:SetFocus()
+ local prev=focusedEdit
+ if prev and prev~=self then focusedEdit=nil;prev:dispatch("OnEditFocusLost") end
+ focusedEdit=self
+ self:dispatch("OnEditFocusGained")
+end
+function methods:ClearFocus()
+ if focusedEdit==self then focusedEdit=nil;self:dispatch("OnEditFocusLost") end
+end
+function methods:HasFocus() return focusedEdit==self end
+function methods:HighlightText() self.selection=self:GetText() end
+function methods:GetFont()
+ local o=self.fontObj
+ return self.fontPath or (o and (o.fontPath or o.font)) or "Fonts\\FRIZQT__.TTF",
+  self.fontSize or (o and o.fontSize) or 12,
+  self.fontFlags or (o and (o.fontFlags or o.flags)) or ""
+end
+function methods:SetFont(p,sz,fl) self.fontPath,self.fontSize,self.fontFlags=p,sz,fl end
+function methods:GetFontObject() return self.fontObj end
+function methods:SetFontObject(o)
+ self.fontObj=o
+ if type(o)=="table" then
+  if o.fontPath or o.font then self.fontPath,self.font=o.fontPath or o.font,o.fontPath or o.font end
+  if o.fontSize then self.fontSize=o.fontSize end
+  if o.fontFlags or o.flags then self.fontFlags,self.flags=o.fontFlags or o.flags,o.fontFlags or o.flags end
+ end
+end
+function methods:SetColorTexture(r,g,b,a) self.r,self.g,self.b,self.opacity=r,g,b,a end
+function methods:GetRect() return self:GetLeft(),self:GetBottom(),self:GetWidth(),self:GetHeight() end
+function methods:GetPoint() return self.point or "CENTER",self.rel or UIParent,self.relPoint or "CENTER",self.x or 0,self.y or 0 end
+function methods:GetCenter() return self:GetLeft()+self:GetWidth()*.5,self:GetBottom()+self:GetHeight()*.5 end
 function methods:dispatch(k,...) if self.script[k] then self.script[k](self,...) end end
 function methods:Hide() if self.on then self.on=false;self.hides=(self.hides or 0)+1;self:dispatch("OnHide") end end
 function methods:Show() if not self.on then self.on=true;self.shows=(self.shows or 0)+1;self:dispatch("OnShow") end end
@@ -41,8 +86,11 @@ function methods:GetLeft() return self.x or 125 end
 function methods:GetBottom() return self.y or 240 end
 function methods:GetTop() return self:GetBottom()+self:GetHeight() end
 function methods:GetRight() return self:GetLeft()+self:GetWidth() end
-function methods:SetPoint(p,ref,q,x,y) self.x,self.y=x,y;self.points=(self.points or 0)+1 end
-function methods:ClearAllPoints() self.x,self.y=nil,nil end
+function methods:SetPoint(p,ref,q,x,y)
+ if type(ref)=="number" then x,y,ref,q=ref,q,self.parent or UIParent,p end
+ self.point,self.rel,self.relPoint,self.x,self.y=p,ref,q,x,y;self.points=(self.points or 0)+1
+end
+function methods:ClearAllPoints() self.point,self.rel,self.relPoint,self.x,self.y=nil,nil,nil,nil,nil end
 function methods:SetText(v) self.text=v end
 function methods:GetText() return self.text end
 function methods:GetStringWidth() return #(self.text or "")*6 end
@@ -65,8 +113,21 @@ function CreateFrame(kind,name,parent)
  if name then _G[name]=f end
  frames[#frames+1]=f;return f
 end
+function CreateFont(name)
+ local f=setmetatable({name=name,fontPath="Fonts\\FRIZQT__.TTF",fontSize=12,fontFlags=""},{__index=methods})
+ if name then _G[name]=f end
+ return f
+end
+for _,fname in ipairs({"GameFontNormal","GameFontNormalLarge","GameFontNormalSmall","GameFontHighlight","GameFontHighlightSmall","GameFontDisableSmall","ChatFontNormal","NumberFontNormal","GameTooltipHeaderText","GameTooltipText","GameTooltipTextSmall"}) do
+ CreateFont(fname)
+end
 function hooksecurefunc(obj,key,fn) if type(obj)=="table" then callbacks[key]=fn end end
 function fire(event,...)
+ if event=="GAME_PAD_ACTIVE_CHANGED" then
+  local a=...
+  if type(a)=="boolean" then gamepadEnabled=a end
+ elseif event=="GAME_PAD_DISCONNECTED" then gamepadEnabled=false
+ elseif event=="GAME_PAD_CONNECTED" then gamepadEnabled=true end
  for i=1,#frames do local f=frames[i];if f.events[event] then f:dispatch("OnEvent",event,...) end end
 end
 function step(n,dt)

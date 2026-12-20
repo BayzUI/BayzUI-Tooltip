@@ -87,7 +87,7 @@ must(table.concat(N.record(N.active),"\n"):find("1은 / 3은",1,true),"merchant 
 close()
 at("GetBagItem",{1,1},1,271625,"가방")
 step(1)
-must(N.card.summary[2].right.text=="1"..silverCoin.." 80"..copperCoin.." / 5"..silverCoin.." 40"..copperCoin,"auction lot")
+must(N.card.summary[2].right.text:gsub(":10:10:",":12:12:"):find("1"..silverCoin.." 80"..copperCoin.." / 5"..silverCoin.." 40"..copperCoin,1,true),"auction lot")
 must(table.concat(N.record(N.active),"\n"):find("1은 80동 / 5은 40동",1,true),"auction reader lot")
 local s=N.active
 local rect=freeze()

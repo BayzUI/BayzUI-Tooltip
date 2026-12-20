@@ -26,7 +26,15 @@ local function money(v)
     end
     return display,plain,width
 end
-local function addPrice(add,label,rank,unit,amount,total)
+local function ahRatioBadge(ah,vendor)
+    if not num(ah) or not num(vendor) or vendor<=0 or ah<vendor*2 then return nil,nil end
+    local ratio=ah/vendor
+    local mult=ratio>=100 and string.format("%.0f×",ratio) or string.format("%.1f×",ratio)
+    local text=T("경매장 ","AH ")..mult
+    local hex=ratio>=5 and "|cffffd83a" or "|cff60cea3"
+    return "  "..hex..text.."|r","  "..text
+end
+local function addPrice(add,label,rank,unit,amount,total,badgeDisplay,badgePlain)
     local display,plain,width=money(unit)
     if not display then return end
     if amount>1 then
@@ -34,11 +42,19 @@ local function addPrice(add,label,rank,unit,amount,total)
         local lot,lotText,lotWidth=money(total or unit*amount)
         if lot then
             display,plain=display.." / "..lot,plain.." / "..lotText
-            if width+lotWidth+12>176 then
+            width=width+lotWidth+12
+            if width>176 then
 
                 display=display:gsub(" ",""):gsub(":12:12:",":10:10:")
             end
         end
+    end
+    if badgeDisplay then
+        if width+(badgePlain and #badgePlain*6 or 48)>176 then
+            display=display:gsub(":12:12:",":10:10:")
+        end
+        display=display..badgeDisplay
+        plain=plain..(badgePlain or "")
     end
     add(label,display,rank,plain)
 end
@@ -71,6 +87,9 @@ function N.itemLevel(link,base,observed)
     if level and level>0 then return level end
     if key then
         local _,shown,_,fallback=ask(_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info,key)
+        if not fallback then
+            _,shown,_,fallback=ask(C_Item and C_Item.GetItemInfo or GetItemInfo,key)
+        end
         if not sameItem(key,shown) then return nil end
         level=num(fallback)
         if level and level>0 then return level end
@@ -80,16 +99,32 @@ end
 local function stock(s)
     local get=C_Item and C_Item.GetItemCount or GetItemCount
     local view=N.prefs.stockView
+    local bankShown=BankFrame and ask(BankFrame.IsShown,BankFrame)==true or false
+    local rev=N.bagRev or 0
+    if s.serial and s._stockInit and s._stockID==s.id and s._stockView==view
+        and s._stockRev==rev and s._stockBank==bankShown and s._stockFn==get then
+        return s._stockText
+    end
     local bags=num(ask(get,s.id,false))
-    if not bags then return nil end
-    local total=num(ask(get,s.id,true))
-    local bank=total and total>=bags and total-bags
-
-    if bags<=0 and (not bank or bank<=0) then return nil end
-    if view=="bag" then return bags>0 and T("가방 ","Bags ")..bags or nil end
-    if view=="bank" then return bank and bank>0 and T("은행 ","Bank ")..bank or nil end
-    if bank==0 and not (BankFrame and ask(BankFrame.IsShown,BankFrame)) then bank=nil end
-    return T("가방 ","Bags ")..bags..(bank and "   "..T("은행 ","Bank ")..bank or "")
+    s._bagCount=bags
+    local text
+    if bags then
+        local total=num(ask(get,s.id,true))
+        local bank=total and total>=bags and total-bags
+        if bags>0 or (bank and bank>0) then
+            if view=="bag" then text=bags>0 and T("가방 ","Bags ")..bags or nil
+            elseif view=="bank" then text=bank and bank>0 and T("은행 ","Bank ")..bank or nil
+            else
+                if bank==0 and not bankShown then bank=nil end
+                text=T("가방 ","Bags ")..bags..(bank and "   "..T("은행 ","Bank ")..bank or "")
+            end
+        end
+    end
+    if s.serial then
+        s._stockInit,s._stockID,s._stockView,s._stockRev,s._stockBank,s._stockFn,s._stockText=
+            true,s.id,view,rev,bankShown,get,text
+    end
+    return text
 end
 local function merchant(s)
     if s.getter~="GetMerchantItem" or not num(s.arg1) or s.arg1<1 or s.arg1%1~=0 then return end
@@ -105,39 +140,223 @@ local function merchant(s)
     end
     if price and price>=0 and (not count or (count>=1 and count%1==0)) then return price,count or 1 end
 end
-local function market(s)
+local STALE_MARKET_AGE=48*3600
+local VENDOR_STOCK_MAX_AGE=30*60
+
+local function readCommunityPrice(id)
+    if type(N.communityPrice)=="function" then return N.communityPrice(id) end
+    local share=_G.BayzUI_Share
+    if type(share)~="table" or type(share.GetCommunityPrice)~="function" then return nil end
+    local ok,a,b,c=pcall(share.GetCommunityPrice,id)
+    if not ok or a==nil then return nil end
+    local price,reporters,updatedAt
+    if type(a)=="table" then
+        price=num(field(a,"price") or field(a,"unit") or field(a,"median") or field(a,"p") or field(a,1))
+        reporters=num(field(a,"reporters") or field(a,"count") or field(a,"n") or field(a,"voters") or field(a,2)) or 1
+        updatedAt=num(field(a,"time") or field(a,"t") or field(a,"updatedAt") or field(a,"at") or field(a,3))
+        local age=num(field(a,"age"))
+        if not updatedAt and age then updatedAt=(ask(GetServerTime) or time())-age end
+    else
+        price=num(a)
+        reporters=num(b) or 1
+        updatedAt=num(c)
+    end
+    if not price or price<=0 then return nil end
+    return math.floor(price+.5),math.max(1,math.floor(reporters)),updatedAt
+end
+
+local function liveVendorStock(id)
+    id=num(id)
+    if not id or id<=0 then return nil end
+    local share=_G.BayzUI_Share
+    if type(share)~="table" or type(share.GetLiveVendorStock)~="function" then return nil end
+    local ok,raw=pcall(share.GetLiveVendorStock,id)
+    if not ok or type(raw)~="table" then return nil end
+    local nowTs=ask(GetServerTime) or time()
+    local best,bestAge,bestQty=nil,nil,nil
+    local function consider(rec)
+        if type(rec)~="table" then return end
+        local qty=num(field(rec,"stock") or field(rec,"numAvailable") or field(rec,"qty") or field(rec,"count") or field(rec,"remaining"))
+        if not qty or qty<=0 then return end
+        local seenAt=num(field(rec,"seenAt") or field(rec,"t") or field(rec,"time") or field(rec,"at"))
+        local age=num(field(rec,"age"))
+        if not age and seenAt and seenAt>0 then age=math.max(0,nowTs-seenAt) end
+        if not age or age<0 or age>=VENDOR_STOCK_MAX_AGE then return end
+        if not best or age<bestAge then best,bestAge,bestQty=rec,age,qty end
+    end
+    if raw[1] and type(raw[1])=="table" then
+        for i=1,#raw do consider(raw[i]) end
+    else
+        consider(raw)
+    end
+    if not best then return nil end
+    local npcID=num(field(best,"npcID") or field(best,"npcId"))
+    local npcName=str(field(best,"npcName") or field(best,"npc") or field(best,"name"))
+    if not npcName and npcID and type(share.SourceName)=="function" then
+        npcName=str(ask(share.SourceName,"n"..npcID))
+    end
+    npcName=npcName or (npcID and ("NPC #"..npcID)) or T("상인","Vendor")
+    local qty=math.floor(bestQty or 1)
+    local layer=num(field(best,"layer") or field(best,"z") or field(best,"zoneUID"))
+    local mins=math.floor((bestAge or 0)/60)
+    local ageStr=bestAge<60 and T("방금","now") or (mins..T("분 전","m ago"))
+    local metaKo,metaEn
+    if layer and layer>0 then
+        metaKo=string.format("(재고 %d · 위상 #%d · %s)",qty,math.floor(layer),ageStr)
+        metaEn=string.format("(Qty %d · Layer #%d · %s)",qty,math.floor(layer),ageStr)
+    else
+        metaKo=string.format("(재고 %d · %s)",qty,ageStr)
+        metaEn=string.format("(Qty %d · %s)",qty,ageStr)
+    end
+    local meta=T(metaKo,metaEn)
+    local label=T("한정 재고 발견","Limited stock")
+    local value=string.format("|cffffd83a%s|r |cff60cea3%s|r",npcName,meta)
+    local plainText=label..": "..npcName.." "..meta
+    local fullLine=string.format("|cff60cea3%s:|r |cffffd83a%s|r |cff60cea3%s|r",label,npcName,meta)
+    return label,value,plainText,fullLine
+end
+N.liveVendorStock=liveVendorStock
+function N.api.GetLiveVendorStockLine(a,b)
+    local raw=(a==N.api) and b or a
+    local _,_,plainText,fullLine=liveVendorStock(raw)
+    return fullLine,plainText
+end
+
+local function marketQuote(id,allowUntimed)
+    id=num(id)
+    if not id or id<=0 then return nil,nil,false,false,nil end
     local bags=_G.BayzUI_Bags
     local db=N.account
-    local scope=field(db.BayzUIBagsPriceScopes,s.id)
+    local scope=db and field(db.BayzUIBagsPriceScopes,id) or nil
     local quoted=str(field(scope,"market"))
     local bagKey=str(field(bags,"market"))
-    local full=str(db.auctionLastScanMarket)
+    local full=db and str(db.auctionLastScanMarket) or nil
     local localDB=_G.BayzUICatalogV1
     local here=(localDB or quoted or bagKey or full) and N.auctionScope()
 
     local quoteMarket=quoted or full or bagKey
     local providerMarket=bagKey or quoteMarket
     local foreign=providerMarket and providerMarket~=here
-    local current=not foreign and ask(field(bags,"Price"),s.id)
+    local current=not foreign and ask(field(bags,"Price"),id,true)
+    if field(current,"community")==true then current=nil end
     local from=num(field(current,"time"))
     local unit=num(field(current,"unit"))
-    if not quoteMarket or quoteMarket==here then
-        local at=num(field(db.auctionTimes,s.id))
-        local price=num(field(db.auctionPrices,s.id))
-
-        if at and price and price>0 and (not unit or not from or (quoted and at>=from)) then
-            unit,from=price,at
+    if db and (not quoteMarket or quoteMarket==here) then
+        local at=num(field(db.auctionTimes,id))
+        local price=num(field(db.auctionPrices,id))
+        if price and price>0 then
+            if at and (not unit or not from or (quoted and at>=from)) then
+                unit,from=price,at
+            elseif allowUntimed and not unit then
+                unit=price
+            end
         end
     end
-    if localDB then
-        local price,stamp=localDB.price(s.id,here)
+    if localDB and type(localDB.price)=="function" then
+        local price,stamp=localDB.price(id,here)
         if price and (not from or stamp>=from) then unit,from,foreign=price,stamp,false end
     end
-    if not unit or not from then return nil,nil,(full and full~=here) or (quoted and quoted~=here) end
-    local age=math.max(0,(ask(GetServerTime) or time())-from)
-    local tag=age<60 and T("방금","now") or age<3600 and math.floor(age/60)..T("분 전","m")
-        or age<86400 and math.floor(age/3600)..T("시간 전","h") or math.floor(age/86400)..T("일 전","d")
-    return unit,tag,foreign
+    if (not unit or unit<=0) and not foreign then
+        local bagsApi=_G.BayzUI_BagsAPI
+        local apiPrice,apiMeta=ask(field(bagsApi,"GetItemMarketPrice"),id)
+        apiPrice=num(apiPrice)
+        if apiPrice and apiPrice>0 and field(apiMeta,"community")~=true then
+            unit=apiPrice
+            from=from or (ask(GetServerTime) or time())
+        end
+    end
+    local nowTs=ask(GetServerTime) or time()
+    local localMissing=not unit or unit<=0 or (not allowUntimed and not from)
+    local localStale=(not localMissing) and from and from>0 and (nowTs-from)>STALE_MARKET_AGE
+    if localMissing or localStale then
+        local cUnit,cReporters,cTime=readCommunityPrice(id)
+        if cUnit and cUnit>0 then
+            return cUnit,cTime or nowTs,false,true,cReporters or 1
+        end
+    end
+    if localMissing then
+        return nil,nil,(full and full~=here) or (quoted and quoted~=here),false,nil
+    end
+    return unit,from,foreign,false,nil
+end
+local function neutralMarket(id)
+    if not (N.isNeutralAuction and N.isNeutralAuction()) then return nil,nil end
+    id=num(id)
+    if not id or id<=0 then return nil,nil end
+    local db=N.account
+    local scope=N.neutralAuctionScope and N.neutralAuctionScope() or nil
+    local unit,at
+    local bags=_G.BayzUI_Bags
+    if type(bags)=="table" and type(bags.NeutralPrice)=="function" then
+        local q=ask(bags.NeutralPrice,id)
+        unit,at=num(field(q,"unit")),num(field(q,"time"))
+    end
+    if db and type(db.neutralAuctionPrices)=="table" then
+        local sc=field(db.neutralAuctionScopes,id)
+        local qm=str(field(sc,"market")) or str(db.neutralAuctionLastScanMarket)
+        if not qm or not scope or qm==scope then
+            local p=num(field(db.neutralAuctionPrices,id))
+            local t=num(field(db.neutralAuctionTimes,id))
+            if p and p>0 and (not unit or (t and (not at or t>=at))) then
+                unit,at=p,t
+            end
+        end
+    end
+    if not unit or unit<=0 then return nil,nil end
+    local tag
+    if at and at>0 then
+        local age=math.max(0,(ask(GetServerTime) or time())-at)
+        tag=age<60 and T("방금","now") or age<3600 and math.floor(age/60)..T("분 전","m")
+            or age<86400 and math.floor(age/3600)..T("시간 전","h") or math.floor(age/86400)..T("일 전","d")
+    end
+    return unit,tag
+end
+local function market(s)
+    local serial=s.serial
+    local mRev=N.marketRev or 0
+    local nowTick=serial and GetTime() or nil
+    local dbPrice=N.account and field(N.account.auctionPrices,s.id)
+    local bagsRef=_G.BayzUI_Bags
+    local shareRef=_G.BayzUI_Share
+    if serial and s._mktInit and s._mktID==s.id and s._mktRev==mRev
+        and s._mktDbPrice==dbPrice and s._mktBags==bagsRef and s._mktShare==shareRef
+        and (nowTick-(s._mktAt or -999))<15 then
+        return s._mktUnit,s._mktTag,s._mktForeign,s._mktComm,s._mktReporters
+    end
+    local unit,from,foreign,community,reporters=marketQuote(s.id,false)
+    local rUnit,rTag,rForeign,rComm,rRep
+    if not unit or not from then
+        rUnit,rTag,rForeign,rComm,rRep=nil,nil,foreign,false,nil
+    elseif community then
+        local n=math.max(1,math.floor(reporters or 1))
+        local tag=type(N.communityPriceLabel)=="function" and N.communityPriceLabel(n)
+            or T("커뮤니티 시세 ("..n.."명)","Community ("..n..")")
+        rUnit,rTag,rForeign,rComm,rRep=unit,tag,false,true,n
+    else
+        local age=math.max(0,(ask(GetServerTime) or time())-from)
+        local tag=age<60 and T("방금","now") or age<3600 and math.floor(age/60)..T("분 전","m")
+            or age<86400 and math.floor(age/3600)..T("시간 전","h") or math.floor(age/86400)..T("일 전","d")
+        rUnit,rTag,rForeign,rComm,rRep=unit,tag,foreign,false,nil
+    end
+    if serial then
+        s._mktInit,s._mktID,s._mktRev,s._mktDbPrice,s._mktBags,s._mktShare,s._mktAt=
+            true,s.id,mRev,dbPrice,bagsRef,shareRef,nowTick
+        s._mktUnit,s._mktTag,s._mktForeign,s._mktComm,s._mktReporters=rUnit,rTag,rForeign,rComm,rRep
+    end
+    return rUnit,rTag,rForeign,rComm,rRep
+end
+function N.api.GetMarketPrice(a,b)
+    local raw=(a==N.api) and b or a
+    raw=N.public(raw)
+    local id=type(raw)=="number" and raw or (type(raw)=="string" and tonumber(raw) or nil)
+    if not id or id<=0 or id~=math.floor(id) then return nil end
+    local unit,from,foreign,community,reporters=marketQuote(id,true)
+    if not unit or foreign then return nil end
+    local rounded=math.floor(unit+.5)
+    if community then
+        return rounded,{community=true,reporters=reporters or 1,unit=rounded,time=from}
+    end
+    return rounded,{community=false,unit=rounded,time=from}
 end
 
 local function trendFor(s,price)
@@ -150,7 +369,13 @@ local function trendFor(s,price)
     return text,line and N.clean(line)
 end
 local function inspectItem(key)
-    local fn=_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info
+    local cat=_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info
+    if cat then
+        local ok,_,shown,q,l,req,_,_,stack,place,tex,sell,_,_,binding,expansion,setID,material=pcall(cat,key)
+        if ok and q~=nil and sameItem(key,shown) then return num(q),num(l),num(req),num(stack),str(place),N.public(tex),num(sell),num(binding),
+            num(expansion),num(setID),N.public(material) end
+    end
+    local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
     if not fn then return end
     local ok,_,shown,q,l,req,_,_,stack,place,tex,sell,_,_,binding,expansion,setID,material=pcall(fn,key)
     if ok and sameItem(key,shown) then return num(q),num(l),num(req),num(stack),str(place),N.public(tex),num(sell),num(binding),
@@ -235,7 +460,22 @@ local function fittings(s,add)
 end
 local function item(s,add)
     local key=s.link or s.id
-    local quality,level,requires,stack,loc,tex,bid,binding,expansion,setID,material=inspectItem(key)
+    local quality,level,requires,stack,loc,tex,bid,binding,expansion,setID,material
+    local catFn=_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info
+    local itemFn=C_Item and C_Item.GetItemInfo or GetItemInfo
+    local infoRev=N.itemInfoRev or 0
+    if s.serial and s._inspectKey==key and s._inspectRev==infoRev
+        and s._inspectFn==catFn and s._inspectItemFn==itemFn and s._inspectData then
+        local d=s._inspectData
+        quality,level,requires,stack,loc,tex,bid,binding,expansion,setID,material=
+            d[1],d[2],d[3],d[4],d[5],d[6],d[7],d[8],d[9],d[10],d[11]
+    else
+        quality,level,requires,stack,loc,tex,bid,binding,expansion,setID,material=inspectItem(key)
+        if s.serial and quality~=nil then
+            s._inspectKey,s._inspectRev,s._inspectFn,s._inspectItemFn=key,infoRev,catFn,itemFn
+            s._inspectData={quality,level,requires,stack,loc,tex,bid,binding,expansion,setID,material}
+        end
+    end
     local prefs=N.prefs
     if binding then s.binding=binding end
     if bid then s.sell=bid end
@@ -285,10 +525,10 @@ local function item(s,add)
     end
     local settings=N.api.db.item
     local showMarket=not prefs.hidePrices and settings.showAuctionPrice~=false and not bound and not s.external.price
-    local ah,age,otherMarket,trend,trendLine
+    local ah,age,otherMarket,isCommunity,trend,trendLine
     if showMarket then
-        ah,age,otherMarket=market(s)
-        if not otherMarket then trend,trendLine=trendFor(s,ah) end
+        ah,age,otherMarket,isCommunity=market(s)
+        if not otherMarket and not isCommunity then trend,trendLine=trendFor(s,ah) end
     end
     if s.place and s.bagView or s.bagTagIndex then
         N.bagSections(s,trendLine)
@@ -318,12 +558,21 @@ local function item(s,add)
         end
     end
     if showMarket then
-        local lot=amount or num(ask(C_Item and C_Item.GetItemCount or GetItemCount,s.id,false)) or 1
+        local lot=amount or s._bagCount or num(ask(C_Item and C_Item.GetItemCount or GetItemCount,s.id,false)) or 1
         if ah then
-            addPrice(add,T("시세 · ","Market · ")..age,s.place and 35 or 54,ah,lot)
+            local badgeDisplay,badgePlain=ahRatioBadge(ah,bid)
+            local mLabel=isCommunity and age or (T("시세 · ","Market · ")..age)
+            addPrice(add,mLabel,s.place and 35 or 54,ah,lot,nil,badgeDisplay,badgePlain)
             if trend then add(T("시세 변동","Price trend"),trend,31) end
         elseif not otherMarket and s.binding and num(N.account.auctionLastScan) and (ask(GetServerTime) or time())-N.account.auctionLastScan<3600 then
             add(T("시세","Market"),T("최근 조회에 없음","No recent listing"),30)
+        end
+        if N.isNeutralAuction and N.isNeutralAuction() then
+            local nUnit,nTag=neutralMarket(s.id)
+            if nUnit then
+                local nLabel=nTag and (T("중립 경매장 · ","Neutral AH · ")..nTag) or T("중립 경매장","Neutral AH")
+                addPrice(add,nLabel,s.place and 34 or 53,nUnit,lot)
+            end
         end
     end
     if not prefs.hidePrices and num(bid) and bid>0 then
@@ -359,14 +608,45 @@ local function item(s,add)
     end
     if settings.showDualName~=false and _G.BayzUI_Data then
         local other=GetLocale()=="koKR" and "enUS" or "koKR"
-        local names=ask(BayzUI_Data.Peek,"Names-"..other,"item")
-        s.otherName=str(field(names,s.id))
+        local dataLib=_G.BayzUI_Data
+        local otherName
+        if s.serial and s._dualID==s.id and s._dualLoc==other and s._dualLib==dataLib and s._dualName then
+            otherName=s._dualName
+        else
+            if type(dataLib.GetName)=="function" then
+                otherName=str(ask(dataLib.GetName,"item",s.id,other,false))
+            end
+            if not otherName and type(dataLib.Peek)=="function" then
+                local names=ask(dataLib.Peek,"Names-"..other,"item")
+                otherName=str(field(names,s.id))
+            end
+            if s.serial and otherName then
+                s._dualID,s._dualLoc,s._dualLib,s._dualName=s.id,other,dataLib,otherName
+            end
+        end
+        s.otherName=otherName
         add(other,s.otherName,0)
     end
     if not s.dropLine and not prefs.hideSource and settings.showSourceInfo~=false and not s.external.source and not price and N.sources[s.id] then
         add(T("획득처","Source"),N.sources[s.id],76)
     elseif not prefs.hideSource and s.id==274030 and settings.showSourceInfo~=false and not s.external.source then
         add(T("획득처","Source"),T("하이잘 정상·지하굴 장비 마력 추출","Disenchant Hyjal / Barrow Deeps loot"),76)
+    end
+    if not prefs.hideSource and settings.showSourceInfo~=false then
+        local vLabel,vVal,vPlain
+        local shareRef=_G.BayzUI_Share
+        local nowTick=s.serial and GetTime() or nil
+        if s.serial and s._vStockInit and s._vStockID==s.id and s._vStockShare==shareRef
+            and nowTick<(s._vStockUntil or 0) then
+            vLabel,vVal,vPlain=s._vStockLabel,s._vStockVal,s._vStockPlain
+        else
+            vLabel,vVal,vPlain=liveVendorStock(s.id)
+            if s.serial then
+                s._vStockInit,s._vStockID,s._vStockShare,s._vStockUntil=true,s.id,shareRef,nowTick+2
+                s._vStockLabel,s._vStockVal,s._vStockPlain=vLabel,vVal,vPlain
+            end
+        end
+        if vLabel and vVal then add(vLabel,vVal,85,vPlain) end
     end
     local seconds=N.itemSeconds(s.id)
     s.itemSeconds=seconds
@@ -708,6 +988,9 @@ local function collectionFacts(s,add)
         local name,icon=ask(GetMacroInfo,id)
         if str(name) then s.icon=num(icon) or str(icon) end
     elseif s.kind=="recipe" then
+        local linked=C_TradeSkillUI and ((C_TradeSkillUI.IsTradeSkillLinked and ask(C_TradeSkillUI.IsTradeSkillLinked)==true)
+            or (C_TradeSkillUI.IsTradeSkillGuild and ask(C_TradeSkillUI.IsTradeSkillGuild)==true))
+        if linked then return end
         local info=ask(C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo,id)
         if field(info,"recipeID")~=id then return end
         s.icon=num(field(info,"icon"))
@@ -752,7 +1035,7 @@ end
 local function noteText(value)
     if not str(value) then return end
 
-    return str(value:gsub("[|%c]"," "):gsub("%s+"," "):gsub("^ ",""):gsub(" $",""))
+    return str(value:gsub("[|\1-\31\127]"," "):gsub("%s+"," "):gsub("^ ",""):gsub(" $",""))
 end
 local function notes(s)
     local p,api=N.prefs,C_Club
@@ -1125,7 +1408,7 @@ function N.pinnedItem(frame,data)
         row[1],row[2]=label,value
         pinnedRows[used]=row
     end
-    local _,level,_,_,loc,_,_,binding=inspectItem(key)
+    local _,level,_,_,loc,_,bid,binding=inspectItem(key)
     if not str(loc) then
         local _,_,_,place=ask(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,key)
         loc=place
@@ -1138,12 +1421,20 @@ function N.pinnedItem(frame,data)
     if not dropped and not prefs.hideSource and settings.showSourceInfo~=false and N.sources[id] then
         add(T("획득처","Source"),N.sources[id])
     end
+    if not prefs.hideSource and settings.showSourceInfo~=false then
+        local vLabel,vVal=liveVendorStock(id)
+        if vLabel and vVal then add(vLabel,vVal) end
+    end
     if not prefs.hideOwned and settings.showBagCount~=false then
         add(T("보유 수량","Owned"),stock(subject))
     end
     if not prefs.hidePrices and settings.showAuctionPrice~=false and binding~=1 then
-        local unit,age,other=market(subject)
-        if unit and not other then addPrice(add,T("시세 · ","Market · ")..age,0,unit,1) end
+        local unit,age,other,isCommunity=market(subject)
+        if unit and not other then
+            local badgeDisplay,badgePlain=ahRatioBadge(unit,bid)
+            local mLabel=isCommunity and age or (T("시세 · ","Market · ")..age)
+            addPrice(add,mLabel,0,unit,1,nil,badgeDisplay,badgePlain)
+        end
     end
     if used==0 then return end
 

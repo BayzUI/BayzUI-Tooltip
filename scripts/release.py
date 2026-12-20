@@ -70,6 +70,10 @@ def build(root, output):
             if not (root / key).is_file():
                 raise ValueError('Missing skin artwork: ' + key)
             next_files.add(key)
+        look_dir = root / 'Libs/BayzUILook/Media'
+        if look_dir.is_dir():
+            for asset in sorted(look_dir.glob('*.tga')):
+                next_files.add('Libs/BayzUILook/Media/' + asset.name)
     files = {}
     for path in sorted(root.rglob('*')):
         relative = path.relative_to(root)

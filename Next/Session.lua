@@ -600,7 +600,9 @@ function N.collectProviders(s)
         local use=kinds==s.kind
         if type(kinds)=="table" then
             use=kinds[s.kind]
-            for j=1,#kinds do if kinds[j]==s.kind then use=true end end
+            if not use then
+                for j=1,#kinds do if kinds[j]==s.kind then use=true;break end end
+            end
         end
         local saved=s.answers[id]
         if use and (p.combatSafe~=false or not combat) and (not p.enabled or N.ask(p.enabled,ctx)) then

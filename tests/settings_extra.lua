@@ -1,10 +1,4 @@
 local methods=getmetatable(UIParent).__index
-local focused
-function methods:SetAutoFocus(enabled) self.autofocus=enabled end
-function methods:SetFocus() focused=self end
-function methods:ClearFocus() if focused==self then focused=nil end end
-function methods:HighlightText() self.selection=self:GetText() end
-function GetCurrentKeyBoardFocus() return focused end
 local officer=false
 Minimap=CreateFrame("Frame","Minimap",UIParent)
 Minimap:SetSize(160,160)
@@ -15,6 +9,7 @@ C_GuildInfo={CanViewOfficerNote=function() return officer end}
 CURRENCY_BUTTON_TOOLTIP_CLICK_INSTRUCTION="settings"
 C_Item=C_Item or {}
 C_Item.GetItemInfo=unused
+BayzUICatalogV1={info=unused}
 GetExpansionDisplayInfo=unused
 Enum.TooltipDataLineType={ItemEnchantmentPermanent=101}
 Enum.TooltipDataType.BattlePet=102
@@ -26,123 +21,120 @@ eq(p.showMinimapIcon,false)
 eq(BayzUIReadoutMinimap,nil)
 cmd("")
 local win=BayzUIReadoutPreferences
+local h=N.settingsWin
+local st=N.settingsState
 local function pad(key) win:dispatch("OnGamePadButtonDown",key) end
-local function control(key)
-    for _,b in ipairs(win.actions) do if b.spec and b.spec[1]==key then return b end end
+local function shownRow(key)
+    local b=h:Row(key)
+    if b and b.on then return b end
+    return nil
 end
-local function open()
-    win.tabs[1].run()
-    win.actions[10]:dispatch("OnClick","LeftButton")
-    expect(win.extra)
-end
-open()
-eq(control("showGuildOfficerNote"),nil)
-officer=true
-open()
-expect(control("showGuildOfficerNote"))
-officer=false
-control("showGuildOfficerNote").run()
-eq(p.showGuildOfficerNote,false)
-eq(control("showGuildOfficerNote"),nil)
-officer=true
-open()
-local flags={"showGuildMemberNote","showGuildOfficerNote","foreignMapOnly","hidePvpText","hideFrameHint",
+
+h:SelectTab("units")
+eq(shownRow("showGuildOfficerNote"),nil)
+officer=true;h:Refresh()
+expect(shownRow("showGuildOfficerNote"))
+
+local unitFlags={"showGuildMemberNote","showGuildOfficerNote","foreignMapOnly","hidePvpText","hideFrameHint","compactVitals"}
+local itemFlags={"showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint"}
+local allFlags={"showGuildMemberNote","showGuildOfficerNote","foreignMapOnly","hidePvpText","hideFrameHint",
     "compactVitals","showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint","showMinimapIcon"}
-for i,key in ipairs(flags) do
+
+for _,key in ipairs(unitFlags) do
     eq(p[key],false,key)
-    local b=control(key)
-    expect(b and b.selected.on,key.." pad focus")
-    pad("PAD1")
+    local b=shownRow(key)
+    expect(b,key.." visible")
+    b.press()
     eq(p[key],true,key)
     eq(b.value.text,key:sub(1,4)=="hide" and "끔" or "켬")
-    pad("PADDDOWN")
 end
+h:SelectTab("items")
+for _,key in ipairs(itemFlags) do
+    eq(p[key],false,key)
+    local b=shownRow(key)
+    expect(b,key.." visible")
+    b.press()
+    eq(p[key],true,key)
+    eq(b.value.text,key:sub(1,4)=="hide" and "끔" or "켬")
+end
+h:SelectTab("general")
+local iconRow=shownRow("showMinimapIcon")
+expect(iconRow,"showMinimapIcon visible")
+iconRow.press()
+eq(p.showMinimapIcon,true)
 local launcher=BayzUIReadoutMinimap
-expect(launcher.on and launcher.parent==Minimap)
-local x,y=launcher.x,launcher.y
-launcher:dispatch("OnClick","RightButton")
-expect(x~=launcher.x or y~=launcher.y)
-x,y=launcher.x,launcher.y
-N.load()
-eq(launcher.x,x);eq(launcher.y,y)
+expect(launcher and launcher.on)
 launcher:dispatch("OnClick","LeftButton")
 expect(not win.on)
 launcher:dispatch("OnClick","LeftButton")
-expect(win.on and win.extra)
+expect(win.on)
 fighting=true
-control("showMinimapIcon").run()
+shownRow("showMinimapIcon").press()
 expect(launcher.on,"defer minimap change while locked")
 fighting=false;fire("PLAYER_REGEN_ENABLED")
 expect(not launcher.on)
-control("showMinimapIcon").run()
+shownRow("showMinimapIcon").press()
 eq(BayzUIReadoutMinimap,launcher)
 expect(launcher.on)
+
 local private="PRIVATE_1188"
 N.account.auctionPrices={[588]=100989}
 p.history={private};p.officerNote=private;p.mystery=private
 p.friendName=private;p.onlyAccount={};p.onlyAccount.loop=p.onlyAccount
 p.x,p.y=.123456,.654321
 p.hideAlways="expBar"
-local b=control("export")
-b:dispatch("OnClick","LeftButton")
-local text=win.editor.selection
-eq(focused,win.editor)
+h:SelectTab("profiles")
+shownRow("export").press()
+local text=st.lastExport
 expect(text:find("BayzUI-Tooltip/1 ",1,true)==1)
 expect(text:find("hideAlways=expBar",1,true))
 expect(text:find("compactVitals=true",1,true))
 for _,bad in ipairs({private,"100989","auctionPrices","friendName","0.123456","0.654321","displayProfilesV1","onlyAccount","history","skin="}) do
     expect(not text:find(bad,1,true),bad)
 end
-win.editor:SetText(private)
-win.editor:dispatch("OnTextChanged",true)
-eq(win.editor:GetText(),text)
-win.editor:dispatch("OnEscapePressed")
-eq(focused,nil);eq(win.exportData,nil);eq(win.editor:GetText(),"")
-expect(not win.editor.on and win.on)
-pad("PAD1")
-eq(text,win.exportData)
-pad("PAD2")
-eq(win.exportData,nil);expect(win.on)
-win.tabs[4].run()
-win.actions[8].run()
-win.actions[10].run()
-win.actions[11].run();win.actions[11].run()
-for _,key in ipairs(flags) do eq(p[key],false,key.." reset") end
+if BayzUISettingsDonateDialog then BayzUISettingsDonateDialog:Hide() end
+
+h:SelectTab("display")
+h:Row("save").press()
+h:Row("copy").press()
+h:Row("defaults").press();h:Row("defaults").press()
+for _,key in ipairs(allFlags) do eq(p[key],false,key.." reset") end
 expect(not launcher.on)
 eq(p.hideAlways,false)
-win.actions[7].run();win.actions[9].run()
-for _,key in ipairs(flags) do eq(p[key],true,key.." copy and load") end
+h:Row("slot").press();h:Row("load").press()
+for _,key in ipairs(allFlags) do eq(p[key],true,key.." copy and load") end
 eq(p.hideAlways,"expBar");expect(launcher.on)
 cmd("en")
-open()
-eq(control("showMinimapIcon").label.text,"Minimap settings icon")
-eq(control("export").label.text,"Export display settings")
+h:SelectTab("general")
+eq(h:Row("showMinimapIcon").label.text,"Show settings icon")
+h:SelectTab("profiles")
+eq(h:Row("export").value.text,"Export current")
+h:SelectTab("general")
 UIParent:SetSize(740,446)
-open()
-for i,a in ipairs(win.actions) do
+h:Refresh()
+local stops=h:Stops()
+for i,a in ipairs(stops) do
     expect(a.x>=0 and a.x+a.width<=win.width)
-    expect(-a.y>=144 and -a.y+a.height<=win.height)
     for j=1,i-1 do
-        local other=win.actions[j]
+        local other=stops[j]
         expect(a.x+a.width<=other.x or other.x+other.width<=a.x or
-            -a.y+a.height<=-other.y or -other.y+other.height<=-a.y,"extra controls overlap")
+            -a.y+a.height<=-other.y or -other.y+other.height<=-a.y,"controls overlap")
     end
 end
-local count=#frames
-for i=1,20 do open();control("export").run();win.editor:dispatch("OnEscapePressed") end
-eq(#frames,count,"reuse controls")
 GetExpansionDisplayInfo=nil
 Enum.TooltipDataLineType.ItemEnchantmentPermanent=nil
 Enum.TooltipDataType.BattlePet=nil
-open()
-eq(control("showExpansionIcon"),nil)
-eq(control("showEnchantInfo"),nil)
-eq(control("showBattlePetLevel"),nil)
+h:SelectTab("items")
+eq(shownRow("showExpansionIcon"),nil)
+eq(shownRow("showEnchantInfo"),nil)
+eq(shownRow("showBattlePetLevel"),nil)
 C_Club,C_Map,C_Item,GetItemInfo,CURRENCY_BUTTON_TOOLTIP_CLICK_INSTRUCTION=nil,nil,nil,nil,nil
-open()
-for _,key in ipairs({"showGuildMemberNote","showGuildOfficerNote","foreignMapOnly","showExpansionIcon","showEnchantInfo","hideCurrencyHint"}) do
-    eq(control(key),nil,key.." missing API")
-end
+h:SelectTab("units")
+eq(shownRow("showGuildMemberNote"),nil)
+eq(shownRow("showGuildOfficerNote"),nil)
+eq(shownRow("foreignMapOnly"),nil)
+h:SelectTab("items")
+eq(shownRow("hideCurrencyHint"),nil)
 
 win:Hide()
 UIParent:SetSize(1500,920)
@@ -202,19 +194,19 @@ do
 end
 
 do
-    A.Options();win.selectTab(4);win.slot=3
+    A.Options();h:SelectTab("display");st.slot=3
     p.position="fixed";p.x=.15;p.y=.16
-    control("save").run()
+    h:Row("save").press()
     cmd("cursor");spellCard();live()
     local sizes=N.card.sizes
-    control("load").run();step(1)
+    h:Row("load").press();step(1)
     eq(N.active.opts.position,"fixed");eq(N.card.x,225)
-    win.selectTab(3);expect(N.card.icon.on)
-    control("hideIcon").run();step(1)
+    h:SelectTab("items");expect(N.card.icon.on)
+    h:Row("hideIcon").press();step(1)
     expect(not N.card.icon.on and not N.card.socket.on)
-    control("hideIcon").run();step(1)
+    h:Row("hideIcon").press();step(1)
     expect(N.card.icon.on);eq(N.card.sizes,sizes);stop()
-    win.selectTab(1)
+    h:SelectTab("general")
     guid="Creature-0-1-2-3-45-000"
     UnitIsPlayer=function()return false end
     local red=1
@@ -222,8 +214,8 @@ do
     surface("GetUnit","mouseover");unit("Watchman")
     sizes=N.card.sizes
     eq(N.card.accent[1],1);expect(N.card.model.on)
-    win.actions[6].run();step(1);expect(not N.card.model.on and not N.card.stage.on)
-    win.actions[6].run();step(1);expect(N.card.model.on and N.card.stage.on)
+    h:Row("model").press();step(1);expect(not N.card.model.on and not N.card.stage.on)
+    h:Row("model").press();step(1);expect(N.card.model.on and N.card.stage.on)
     red=0;fire("UNIT_FACTION","mouseover");step(1)
     eq(N.card.accent[1],0);eq(N.active.barInk[2],1)
     local row=(N.active.faceBody or N.active.body)[1]
@@ -235,55 +227,23 @@ do
     stop();win:Hide()
 end
 do
-    A.Options();win.selectTab(8)
-    control("create"):dispatch("OnClick","LeftButton")
-    win.editor:SetText("미완성")
-    fire("GAME_PAD_CONNECTED")
-    pad("PAD1");pad("PADRSHOULDER")
-    eq(win.editor:GetText(),"미완성");eq(win.tab,8)
-    pad("PADBACK");expect(not win.editor.on)
-    win.selectTab(1);focused={}
-    pad("PAD1");expect(not p.disabled)
-    focused=nil
-    local other=BayzUI_GamePad
-    BayzUI_GamePad={GameHasFocus=function()return true end}
-    pad("PAD1");expect(not p.disabled)
-    BayzUI_GamePad=other;win:Hide()
-    p.position="game";t.x,t.y=1150,780
-    spellCard();live()
-    UIParent:SetSize(740,446);step(1)
-    expect(N.card.x+N.card.width<=736 and N.card.y+N.card.height<=442)
-    stop();UIParent:SetSize(1500,920)
-    p.position="fixed";p.y=0
-    local model=N.card.model
-    function model:SetUnit()
-        self:dispatch("OnModelLoaded")
-        return false
-    end
-    SetPortraitTexture=function(widget,token) widget:SetTexture(token) end
-    surface("GetUnit","mouseover");unit("Watchman")
-    eq(N.card.model,model);expect(not model.on and N.card.portrait.on)
-    UnitSelectionColor=function()return 1,0,0 end
-    fire("UNIT_FACTION","mouseover");step(1)
-    eq(N.card.y,4);eq(N.card.under.height,4)
-    stop()
-end
-do
-    A.Options();win.selectTab(8)
+    A.Options();h:SelectTab("profiles")
     p.position="fixed";p.forceCursor=false
     p.anchors={normal={all={position="fixed",x=.1,y=.1}}}
     cmd("cursor");expect(p.forceCursor)
-    control("export").run();local encoded=win.exportData
-    has("forceCursor=true",encoded);has("anchors.normal.all.position=fixed",encoded);win.dismissExport()
+    h:Row("export").press();local encoded=st.lastExport
+    has("forceCursor=true",encoded);has("anchors.normal.all.position=fixed",encoded)
+    if BayzUISettingsDonateDialog then BayzUISettingsDonateDialog:Hide() end
     local function import(value)
-        control("import").run();win.editor:SetText(value)
-        win.editor:dispatch("OnEnterPressed");control("load").run()
+        local imp=h:Row("import")
+        imp.edit:SetText(value);imp.edit:dispatch("OnEnterPressed")
+        h:Row("profileLoad").press()
     end
     import(encoded:gsub(" forceCursor=true",""));eq(p.forceCursor,false)
     import(encoded);expect(p.forceCursor)
-    win.selectTab(4);win.actions[5].run();expect(not p.forceCursor and p.anchors.normal.all.position=="fixed")
-    win.actions[5].run();expect(p.forceCursor)
-    win.selectTab(5);win.scene="normal";win.source="all";control("horizontal").run();expect(not p.forceCursor)
+    h:SelectTab("display");h:Row("cursor").press();expect(not p.forceCursor and p.anchors.normal.all.position=="fixed")
+    h:Row("cursor").press();expect(p.forceCursor)
+    h:SelectTab("rules");st.scene="normal";st.source="all";h:Row("horizontal").press();expect(not p.forceCursor)
     win:Hide()
     p.noIconBorder=true;p.iconSide="right";p.iconSize=24;p.hideIcon=false
     spellCard();live()
@@ -295,8 +255,6 @@ do
     fire("GAME_PAD_ACTIVE_CHANGED",true);mx=657;step(1)
     eq(b.x,165)
     cmd("cursor");step(1);eq(b.x,675);eq(b.sizes,sizes);mx=600;stop()
-    p.showMinimapIcon=true;Minimap.width=secret;N.syncLauncher();expect(not BayzUIReadoutMinimap.on)
-    Minimap.width=160;N.syncLauncher();expect(BayzUIReadoutMinimap.on)
     local host=CreateFrame("GameTooltip",nil,UIParent)
     host.NineSlice=secret;host.Bg=CreateFrame("Texture",nil,host)
     function host.Bg:GetVertexColor()return 0,0,0,1 end

@@ -33,6 +33,7 @@
 ## SavedVariablesPerCharacter: BayzUI_TooltipPerCharDB
 ## OptionalDeps: Blizzard_PTRFeedback, BayzUI-Data
 
+Libs\BayzUILook\Look.lua
 Libs\BayzUIGamePad\GamePad.lua
 Libs\BayzUISkin\Skin.lua
 Libs\BayzUIShare\Share.lua

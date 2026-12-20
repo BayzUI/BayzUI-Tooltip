@@ -208,6 +208,41 @@ function N.shape(box,w,h,skin)
 end
 
 local surfaces=setmetatable({},{__mode="kv"})
+local refontBound=false
+local function onRefont()
+    local b=N.card
+    if b then
+        if b.signature then sized(b.signature,"GameFontHighlightSmall","none",8,"") end
+        if b.healthValue then
+            b.healthValue.bzRev=nil
+            sized(b.healthValue,"GameFontHighlightSmall","outline",10,"OUTLINE")
+        end
+        if b.healthText then b.healthText.bzRev=nil end
+        if b.live then
+            if b.live.amount then b.live.amount.bzRev=nil end
+            if b.live.status then b.live.status.bzRev=nil end
+            if b.live.passthrough then b.live.passthrough.bzRev=nil end
+            if b.live.statusOver then b.live.statusOver.bzRev=nil end
+        end
+    end
+    for _,box in pairs(surfaces) do
+        if box and box.signature then sized(box.signature,"GameFontHighlightSmall","none",8,"") end
+    end
+    local s=N.active
+    if s then
+        s.plan=nil
+        s.fontRev=nil
+        N.dirty=true
+    end
+end
+local function bindRefont()
+    if refontBound then return end
+    local lib=lookFonts()
+    if lib and type(lib.OnRefont)=="function" then
+        refontBound=true
+        lib.OnRefont("BayzUI-Tooltip-Panel",onRefont)
+    end
+end
 local function accessible(frame)
     frame=N.public(frame)
     return frame and (type(frame)=="table" or type(frame)=="userdata")
@@ -306,7 +341,7 @@ function N.unskinSurface(tip)
     return ok and changed
 end
 local function newSurface(tip)
-
+    bindRefont()
     local box=CreateFrame("Frame",nil,tip)
     box:Hide()
     box:EnableMouse(false)
@@ -605,6 +640,7 @@ local function paint(row,record,titleColor)
     ink(row.right,record[2],record[6],record[7],record[8])
 end
 local function makeCard()
+    bindRefont()
     local box=N.window("BayzUIReadout")
     box.pool={}
     box.summary={makeRow(box),makeRow(box)}
@@ -897,14 +933,15 @@ local function barFont(label,health)
     local face=pref.barFont or "default"
     local size=math.max(9,math.min(12,math.floor(N.num(pref.barFontSize) or 10)))
     local flags=pref.barOutline=="none" and "" or pref.barOutline=="thick" and "THICKOUTLINE" or "OUTLINE"
-    if label.bzFace==face and label.bzSize==size and label.bzFlags==flags then return end
+    local rev=N.fontRev()
+    if label.bzFace==face and label.bzSize==size and label.bzFlags==flags and label.bzRev==rev then return end
     local base=face=="number" and "NumberFontNormal" or face=="normal" and "GameFontNormal" or "GameFontHighlightSmall"
     local template=rawget(_G,base)
     local lib=lookFonts()
     local made=lib and template and lib.Font(base,flags=="" and "none" or flags=="THICKOUTLINE" and "heavy" or "outline",
         {height=size})
     if not health and face=="default" and size==10 and flags=="OUTLINE" then
-        if label.bzFace and template then label:SetFontObject(template) end
+        if (label.bzFace or label.bzRev~=rev) and template then label:SetFontObject(template) end
     elseif made then
         ask(label.SetFontObject,label,made)
     elseif label.SetFont then
@@ -912,7 +949,7 @@ local function barFont(label,health)
         local path=N.str(ask(source.GetFont,source))
         if path then ask(label.SetFont,label,path,size,flags) end
     end
-    label.bzFace,label.bzSize,label.bzFlags=face,size,flags
+    label.bzFace,label.bzSize,label.bzFlags,label.bzRev=face,size,flags,rev
 end
 local function barColor(widget,path,native,r,g,b)
     local changed=widget.bzBarPath~=path
@@ -1476,6 +1513,7 @@ local function newLayout(s,b)
         subjectTone(s,b,r,g,blue)
     end
     typeface(b.hint,"GameFontNormalSmall",true)
+    typeface(b.otherName,"GameFontHighlightSmall",true)
     b.otherName:Hide()
     for i=1,math.min(28,#body) do
         local src=body[i]
@@ -1774,11 +1812,14 @@ function N.syncHint(s)
     if N.public(hint:GetText())~=note then hint:SetText(note) end
 end
 function N.draw(s)
+    bindRefont()
     local body=s.faceBody or s.body
     local b=N.card
     if not b then b=makeCard(); N.card=b end
     selectHoverRows(s)
 
+    local fRev=N.fontRev()
+    if s.plan and s.fontRev~=fRev then s.plan=nil end
     if s.plan and s.draft and #body>1 and not s.loading and not s.borrowedTitle then
         s.plan,s.draft=nil,false
     end
@@ -1787,6 +1828,7 @@ function N.draw(s)
             and (s.loading==true or s.borrowedTitle==true or s.quality==nil)
         newLayout(s,b);N.position(s,true)
         s.draft=draft
+        s.fontRev=fRev
     elseif s.kind=="unit" then
 
         if toneUnit(s,b,tint(s)) then N.shape(b,s.width,s.height,s.opts.skin) end
@@ -1897,7 +1939,8 @@ function N.draw(s)
     local note=""
     if s.speedText and not speedShown then
         note=T("이동 ","Speed ")..s.speedText
-    elseif s.sectionsY and not s.special and N.prefs.showIDs~=false and s.id then
+    elseif not s.noFooter and not s.special and N.prefs.showIDs~=false and N.num(s.id) and s.id>0
+        and (s.sectionsY or (s.kind~="unit" and s.top and s.top~=s.idSummary and s.next and s.next~=s.idSummary)) then
         note="ID: "..s.id
     end
     if s.place and not N.prefs.compare and not s.special then

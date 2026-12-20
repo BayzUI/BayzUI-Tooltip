@@ -224,6 +224,9 @@ local function readLevel(s,remote)
                 local quality,base,kind
                 if scoring then
                     local _,returned,q,b,_,_,_,_,k=ask(_G.BayzUICatalogV1 and _G.BayzUICatalogV1.info,link)
+                    if q==nil then
+                        _,returned,q,b,_,_,_,_,k=ask(C_Item and C_Item.GetItemInfo or GetItemInfo,link)
+                    end
                     if id and N.itemLinkID(returned)==id then
                         quality,base,kind=num(q),num(b),str(k)
                     end
