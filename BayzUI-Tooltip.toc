@@ -20,7 +20,7 @@
 ## Notes-zhCN: 角色、NPC、物品与法术鼠标提示美化与信息扩展 (/bzt, /bztip, /툴팁)
 ## Notes-zhTW: 角色、NPC、物品與法術滑鼠提示美化與資訊擴充 (/bzt, /bztip, /툴팁)
 ## Author: BayzUI
-## Version: 1.0.0
+## Version: 1.0.1
 ## Category: BayzUI
 ## X-License: GPL-3.0
 ## X-Credits: Classic-DB (CMaNGOS, GPL-3.0)
