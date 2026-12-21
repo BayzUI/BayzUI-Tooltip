@@ -1,11 +1,11 @@
-# v1.0.2
+# v1.0.3
 
 ### 한국어
-- 드래그로 툴팁 기본 위치를 직접 지정할 수 있는 위젯(`/bzt 위치` · `/bzt widget` · 설정창 버튼)을 추가했습니다.
-- `BayzUI-GroupFinder` 동행 일지(로컬 평가·동행 횟수) 툴팁 연동을 추가했습니다.
-- 경매장 전체 시세 스캔 프레임 예산을 `4ms`로 줄이고 완료 알림을 분산해 스캔 중 끊김을 크게 줄였으며, 공용 라이브러리를 최신화했습니다.
+- 주문 툴팁 사거리의 부동소수점 표시 오차(`35.999996미터 → 36미터`)를 수정했습니다.
+- 설정창에 `창·아이콘 위치 초기화` 버튼을 추가했습니다.
+- 최근 클릭·사용한 BayzUI 창이 자동으로 최상단에 표시되도록 공용 창 포커스 관리를 추가하고, 화면 밖 이동을 허용했습니다.
 
 ### English
-- Added a draggable Tooltip Default Position widget (`/bzt widget` or via `/bzt` settings) for fixed anchor positioning.
-- Added tooltip integration with `BayzUI-GroupFinder` local companion ratings and run counts.
-- Lowered Auction House scan per-frame budget to `4ms` and staggered post-scan callbacks to eliminate scan stutter, plus updated shared libraries.
+- Fixed floating-point rounding artifacts in spell range tooltip lines (e.g. `35.999996 yd` -> `36 yd`).
+- Added a `Reset Window & Icon Position` button in Tooltip settings.
+- Added shared BayzUI window focus management so the most recently used window automatically rises to the front, and allowed dragging windows past screen edges.
