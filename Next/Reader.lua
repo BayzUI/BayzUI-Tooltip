@@ -329,9 +329,11 @@ local function dialog(name,header)
     local win=N.window(name,true)
     local look=rawget(_G,"BayzUILook")
     if look and look.WindowRim then look.WindowRim(win,accentColor) end
-    win:SetClampedToScreen(true)
+    win:SetFrameStrata("HIGH")
+    win:SetClampedToScreen(false)
     win:SetMovable(true)
     win:RegisterForDrag("LeftButton")
+    if look and look.ManageWindow then look.ManageWindow(win) end
     win:SetPoint("CENTER",UIParent,"CENTER",0,0)
     win:SetScript("OnDragStart",function(self) if not N.combat() then self:StartMoving() end end)
     win:SetScript("OnDragStop",win.StopMovingOrSizing)
@@ -1915,6 +1917,28 @@ local function buildTabs()
                             run=function()
                                 updateOffsets(N.cursorGap,N.cursorGap)
                                 N.dirty=true
+                            end,
+                        },
+                        {
+                            kind="action",
+                            key="resetPos",
+                            text={"창·아이콘 위치 초기화","Reset Window & Icon Position"},
+                            tone="steel",
+                            icon="reset",
+                            run=function(w)
+                                if N.prefs then
+                                    N.prefs.optionsPlace=nil
+                                    N.prefs.launcherX=nil
+                                    N.prefs.launcherY=nil
+                                    N.prefs.x=nil
+                                    N.prefs.y=nil
+                                end
+                                if launcher and launcher.PlaceLauncher then launcher:PlaceLauncher(nil,nil) end
+                                if anchorWidget and anchorWidget:IsShown() then refreshAnchorWidget() end
+                                if w and w.ResetPlace then w:ResetPlace() end
+                                N.anchorRevision=N.anchorRevision+1
+                                N.dirty=true
+                                notice(T("창·아이콘·툴팁 기본 위치를 초기화했습니다.","Window, icon and default tooltip positions reset."))
                             end,
                         },
                     },

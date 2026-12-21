@@ -754,7 +754,14 @@ local function spell(s,add)
     end
     s.icon=num(field(info,"iconID"))
     local max,min=num(field(info,"maxRange")),num(field(info,"minRange"))
-    if max and max>0 then add(T("사거리","Range"),(min and min>0 and (min.."–") or "")..max..T("미터"," yd"),50) end
+    if max and max>0 then
+        local function fmtRange(v)
+            local r=math.floor(v*10+.5)/10
+            return (string.format("%.1f",r):gsub("%.0$",""))
+        end
+        local minText=(min and min>0) and fmtRange(min) or nil
+        add(T("사거리","Range"),(minText and (minText.."–") or "")..fmtRange(max)..T("미터"," yd"),50)
+    end
     local rank=str(ask(C_Spell and C_Spell.GetSpellSubtext or GetSpellSubtext,id))
     if not rank and GetSpellInfo then local _,r=ask(GetSpellInfo,id);rank=str(r) end
     add(T("주문 등급","Spell rank"),rank,42)
