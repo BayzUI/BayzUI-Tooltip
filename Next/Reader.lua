@@ -825,6 +825,116 @@ local function selectAnchor(mode,priority)
         if s.width and N.card and not s.filtered then N.position(s,true) end
     end
 end
+local anchorWidget
+local ANCHOR_W,ANCHOR_H=240,102
+local function anchorCoords()
+    local fx=N.num(N.prefs and N.prefs.x) or .7
+    local fy=N.num(N.prefs and N.prefs.y) or .2
+    return math.max(0,math.min(1,fx)),math.max(0,math.min(1,fy))
+end
+local function refreshAnchorWidget()
+    if not anchorWidget then return end
+    local fx,fy=anchorCoords()
+    local uiW=N.num(ask(UIParent and UIParent.GetWidth,UIParent)) or 1920
+    local uiH=N.num(ask(UIParent and UIParent.GetHeight,UIParent)) or 1080
+    if uiW<100 then uiW=1920 end
+    if uiH<100 then uiH=1080 end
+    local px=math.max(4,math.min(uiW-ANCHOR_W-4,math.floor(fx*uiW+.5)))
+    local py=math.max(4,math.min(uiH-ANCHOR_H-4,math.floor(fy*uiH+.5)))
+    anchorWidget:ClearAllPoints()
+    anchorWidget:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",px,py)
+    N.shape(anchorWidget,ANCHOR_W,ANCHOR_H,N.look and N.look.skin or "base")
+    anchorWidget.title:SetText(T("툴팁 기본 위치","Tooltip Position"))
+    anchorWidget.hint:SetText(string.format(
+        T("드래그하여 이동 · X/ESC 닫기\n현재 좌표: %d%%, %d%%","Drag to move · X/ESC to close\nPosition: %d%%, %d%%"),
+        math.floor(fx*100+.5),math.floor(fy*100+.5)))
+    anchorWidget.resetBtn.label:SetText(T("기본값","Default"))
+    anchorWidget.doneBtn.label:SetText(T("완료","Done"))
+end
+local function ensureAnchorWidget()
+    if anchorWidget then return anchorWidget end
+    local w=N.window("BayzUITooltipAnchorWidget",true)
+    w:SetFrameStrata("FULLSCREEN_DIALOG")
+    w:SetFrameLevel(220)
+    w:SetClampedToScreen(true)
+    w:SetMovable(true)
+    w:RegisterForDrag("LeftButton")
+    w.banner,w.bottomBand=28,34
+    w.accent=accentColor
+    local look=rawget(_G,"BayzUILook")
+    if look and look.WindowRim then look.WindowRim(w,accentColor) end
+    w.title=N.label(w,"GameFontNormal")
+    w.title:SetPoint("TOPLEFT",w,"TOPLEFT",10,-7)
+    w.title:SetTextColor(accentColor[1],accentColor[2],accentColor[3])
+    outline(w.title)
+    w.closeBtn=smallButton(w,"X",-4,0,function() w:Hide() end,"red")
+    frameButton(w.closeBtn,20,20,"red")
+    w.closeBtn:ClearAllPoints()
+    w.closeBtn:SetPoint("TOPRIGHT",w,"TOPRIGHT",-4,-4)
+    w.hint=N.label(w,"GameFontHighlightSmall")
+    w.hint:SetPoint("TOPLEFT",w,"TOPLEFT",10,-33)
+    w.hint:SetPoint("TOPRIGHT",w,"TOPRIGHT",-10,-33)
+    w.hint:SetJustifyH("CENTER")
+    w.hint:SetWordWrap(true)
+    w.hint:SetTextColor(.86,.90,.95)
+    local function makeBtn(x,width,tone,onClick)
+        local b=surface(w)
+        frameButton(b,width,22,tone)
+        b:SetPoint("BOTTOMLEFT",w,"BOTTOMLEFT",x,7)
+        b:SetScript("OnEnter",function() b.selected:Show() end)
+        b:SetScript("OnLeave",function() b.selected:Hide() end)
+        b:SetScript("OnClick",onClick)
+        return b
+    end
+    w.resetBtn=makeBtn(10,106,"steel",function()
+        N.prefs.x,N.prefs.y=.7,.2
+        selectAnchor("fixed")
+        refreshAnchorWidget()
+        if settingsWin then settingsWin:Refresh() end
+        notice(T("툴팁 기본 위치를 초기 좌표(70%, 20%)로 되돌렸습니다.","Tooltip position reset to default (70%, 20%)."))
+    end)
+    w.doneBtn=makeBtn(124,106,"green",function() w:Hide() end)
+    w:SetScript("OnDragStart",function(self)
+        if not N.combat() then self:StartMoving() end
+    end)
+    w:SetScript("OnDragStop",function(self)
+        self:StopMovingOrSizing()
+        local uiW=N.num(ask(UIParent and UIParent.GetWidth,UIParent)) or 1920
+        local uiH=N.num(ask(UIParent and UIParent.GetHeight,UIParent)) or 1080
+        local left=N.num(ask(self.GetLeft,self))
+        local bottom=N.num(ask(self.GetBottom,self))
+        if left and bottom and uiW>0 and uiH>0 then
+            N.prefs.x=math.max(0,math.min(1,left/uiW))
+            N.prefs.y=math.max(0,math.min(1,bottom/uiH))
+            selectAnchor("fixed")
+            refreshAnchorWidget()
+            if settingsWin then settingsWin:Refresh() end
+        end
+    end)
+    if type(UISpecialFrames)=="table" then UISpecialFrames[#UISpecialFrames+1]="BayzUITooltipAnchorWidget" end
+    anchorWidget=w
+    return w
+end
+local function toggleAnchorWidget()
+    if anchorWidget and anchorWidget:IsShown() then
+        anchorWidget:Hide()
+        return
+    end
+    if N.combat() then
+        notice(T("전투 중에는 위치 위젯을 열 수 없습니다.","Cannot open position widget during combat."))
+        return
+    end
+    local w=ensureAnchorWidget()
+    if N.prefs.position~="fixed" then
+        selectAnchor("fixed")
+        if settingsWin then settingsWin:Refresh() end
+    end
+    refreshAnchorWidget()
+    w:Show()
+    notice(T("위젯을 드래그해 툴팁 기본 위치를 정하세요. (고정 모드 적용)","Drag the widget to place the default tooltip. (Fixed mode active)"))
+end
+N.toggleAnchorWidget=toggleAnchorWidget
+
 local function updateOffsets(x,y)
     local p=N.prefs
     if x and y then
@@ -1522,6 +1632,13 @@ local function buildTabs()
                             set=function(v) selectAnchor(v,true) end,
                         },
                         {
+                            kind="action",
+                            key="anchorWidget",
+                            text={"기본 위치 위젯 조절","Position widget"},
+                            tone="steel",
+                            run=toggleAnchorWidget,
+                        },
+                        {
                             kind="toggle",
                             key="compare",
                             text={"항상 착용 비교","Always compare"},
@@ -1644,12 +1761,14 @@ local function buildTabs()
                             tone="steel",
                             icon="reset",
                             run=function(handle)
+                                N.prefs.x,N.prefs.y=nil,nil
                                 updateOffsets(N.cursorGap,N.cursorGap)
+                                if anchorWidget and anchorWidget:IsShown() then refreshAnchorWidget() end
                                 saveLauncher(nil,nil)
                                 N.syncLauncher()
                                 N.prefs.optionsPlace=nil
                                 if handle and handle.ResetPlace then handle:ResetPlace() end
-                                notice(T("툴팁 간격과 창·아이콘 위치를 초기화했습니다.","Tooltip offsets, icon and window position reset."))
+                                notice(T("툴팁 기본 위치·간격과 창·아이콘 위치를 초기화했습니다.","Tooltip position, offsets, icon and window reset."))
                             end,
                         },
                         {
@@ -1779,6 +1898,13 @@ local function buildTabs()
                                 selectAnchor("cursor",not N.prefs.forceCursor)
                                 N.dirty=true
                             end,
+                        },
+                        {
+                            kind="action",
+                            key="displayAnchorWidget",
+                            text={"기본 위치 위젯 조절","Position widget"},
+                            tone="steel",
+                            run=toggleAnchorWidget,
                         },
                         {
                             kind="action",
@@ -2337,6 +2463,8 @@ local function commands(input)
     elseif cmd=="check" then N.checkRuntime()
     elseif cmd=="stats" or cmd=="진단" then stats()
     elseif cmd=="scan" then N.api:BeginAuctionHousePriceScan(false)
+    elseif cmd=="widget" or cmd=="anchor" or cmd=="move" or cmd=="위치" then
+        toggleAnchorWidget()
     elseif cmd=="static" then
         local x,y=ask(GetCursorPosition)
         local scale=N.num(ask(UIParent.GetEffectiveScale,UIParent))

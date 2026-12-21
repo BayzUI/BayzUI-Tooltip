@@ -553,20 +553,32 @@ local function done(j)
         N.marketRev=(N.marketRev or 0)+1
         if j.neutral then cachedNeutralCount=nil else cachedPriceCount=nil end
     end
-    if not j.neutral and j.saved>0 and next(j.min) then N.reportMarketSnapshot(j.min,j.qty) end
-    local prices=_G.BayzUIRecipePricesV1
-    if not j.neutral and j.saved>0 and prices and prices.NotifyChanged then ask(prices.NotifyChanged) end
+    local snapMin,snapQty,snapNeutral,snapSaved,snapMarket=j.min,j.qty,j.neutral,j.saved,j.market
+    local function finishNotify()
+        if not snapNeutral and snapSaved>0 and next(snapMin) then N.reportMarketSnapshot(snapMin,snapQty) end
+        local prices=_G.BayzUIRecipePricesV1
+        if not snapNeutral and snapSaved>0 and prices and prices.NotifyChanged then ask(prices.NotifyChanged) end
+    end
+    local function finishBags()
+        local bags=_G.BayzUI_Bags
+        if bags and bags.Auction then
+            if snapNeutral then
+                if bags.Auction.SyncNeutralPrices then ask(bags.Auction.SyncNeutralPrices) end
+            elseif not bags.market or bags.market==snapMarket then
+                ask(bags.Auction.SyncPrices)
+            end
+        end
+    end
     local s=N.active
     if s then s._mktInit=nil end
     if s and s.kind=="item" and not s.special and not N.prefs.hidePrices
         and (complete or j.min[s.id]) then N.dirty=true end
-    local bags=_G.BayzUI_Bags
-    if bags and bags.Auction then
-        if j.neutral then
-            if bags.Auction.SyncNeutralPrices then ask(bags.Auction.SyncNeutralPrices) end
-        elseif not bags.market or bags.market==j.market then
-            ask(bags.Auction.SyncPrices)
-        end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.05,function() N.safe(finishNotify) end)
+        C_Timer.After(0.14,function() N.safe(finishBags) end)
+    else
+        finishNotify()
+        finishBags()
     end
 
     if j.neutral then
@@ -585,7 +597,7 @@ end
 
 local POLL,STEADY,NODATA,WAIT,RETRY,STALLS,PASSES=0.35,2,15,60,0.2,4,30
 
-local BUDGET,READING=10,180
+local BUDGET,READING=4,180
 local function poll(j)
     local now=GetTime()
     if now<j.pollAt then return end

@@ -724,9 +724,25 @@ local function spell(s,add)
         if field(aura,"spellId")==id and (not s.guid or s.guid==ask(UnitGUID,s.arg1)) then
             local caster=str(field(aura,"sourceUnit"))
             if not N.prefs.hideCaster and caster and N.api.db.unit.showAuraCaster~=false then
-                local name=N.playerName(caster)
+                local name
+                local priv=N.privacy and N.privacy()
+                if priv then
+                    local isPlayer,isPet=N.privacyUnitKind(caster)
+                    if isPlayer or isPet then
+                        local raw=N.rawPlayerName and N.rawPlayerName(caster)
+                        if raw then
+                            local base=str(ask(UnitName,caster)) or raw
+                            local display,changed=N.privacyTransform(priv,"TransformPrimary",caster,base,isPet)
+                            name=changed and (display~="" and display or nil) or raw
+                        end
+                    else
+                        name=N.rawPlayerName and N.rawPlayerName(caster) or N.playerName(caster)
+                    end
+                else
+                    name=N.playerName(caster)
+                end
                 if name and not N.prefs.plainCaster then name=N.coloredUnit(caster,name) end
-                add(T("시전자","Caster"),name,97)
+                if name then add(T("시전자","Caster"),name,97) end
             end
             local stacks=num(field(aura,"applications"))
             s.iconCount=stacks and stacks>1 and stacks or nil
@@ -1114,15 +1130,390 @@ local function shortMeter(text)
     if not a then return text end
     return shortNumber(tonumber(a)).." / "..shortNumber(tonumber(b))
 end
+local function splitLeadingIcons(text)
+    if type(text)~="string" then return "","" end
+    local i=1
+    while true do
+        local _,finish=text:find("^|T[^|]*|t%s*",i)
+        if not finish then break end
+        i=finish+1
+    end
+    return text:sub(1,i-1),text:sub(i)
+end
+local function stripColors(text)
+    if type(text)~="string" then return "" end
+    return (text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s+",""):gsub("%s+$",""))
+end
+local function findPetOwnerUnit(u)
+    if not str(u) then return nil end
+    if u=="pet" or ask(UnitIsUnit,"pet",u)==true then return "player" end
+    if u:match("^partypet%d+$") or u:match("^raidpet%d+$") then return u:gsub("pet","") end
+    if type(GetNumGroupMembers)~="function" or type(UnitIsUnit)~="function" then return nil end
+    local raid=ask(IsInRaid)
+    local n=math.min(40,num(ask(GetNumGroupMembers)) or 0)
+    local limit=raid and n or math.min(4,n-1)
+    for i=1,limit do
+        local petToken=(raid and "raidpet" or "partypet")..i
+        if ask(UnitIsUnit,petToken,u)==true then
+            return (raid and "raid" or "party")..i
+        end
+    end
+    return nil
+end
+local function findPetSubtitleLine(body,ownerName)
+    if type(body)~="table" then return nil,nil end
+    for i=2,math.min(#body,10) do
+        local text=str(field(body[i],1))
+        if text then
+            local value=stripColors(text):gsub("^<([^<>]+)>$","%1")
+            local who,tail=value:match("^(.+)(의%s+애완동물)$")
+            if not who then who,tail=value:match("^(.+)(의%s+친구)$") end
+            if not who then who,tail=value:match("^(.+)(의%s+소환수)$") end
+            if not who then who,tail=value:match("^(.+)(의%s+야수)$") end
+            if not who then who,tail=value:match("^(.+)(의%s+하수인)$") end
+            if not who then who,tail=value:match("^(.+)('s%s+Companion)$") end
+            if not who then who,tail=value:match("^(.+)('s%s+Pet)$") end
+            if not who then who,tail=value:match("^(.+)('s%s+Minion)$") end
+            if who then
+                if not ownerName or stripColors(who)==ownerName then
+                    return value,tail
+                end
+            else
+                local ownerTag=value:match("^주인%s*:%s*(.+)$") or value:match("^Owner%s*:%s*(.+)$")
+                if ownerTag and (not ownerName or stripColors(ownerTag)==ownerName) then
+                    return value,nil
+                end
+            end
+        end
+    end
+    return nil,nil
+end
+local function rebuildTopRows(s)
+    s.top,s.next=nil,nil
+    for i=1,s.used do
+        local row=s.rows[i]
+        local p=row and row.rank or 0
+        if p>0 then
+            if not s.top or p>s.top.rank then s.next,s.top=s.top,row
+            elseif not s.next or p>s.next.rank then s.next=row end
+        end
+    end
+end
+local function removeUnitRows(s,dropLabels)
+    if not s.rows or s.used<=0 then return end
+    local write=0
+    for i=1,s.used do
+        local row=s.rows[i]
+        if row and not dropLabels[row[1]] then
+            write=write+1
+            s.rows[write]=row
+        end
+    end
+    if write~=s.used then
+        for i=write+1,s.used do s.rows[i]=nil end
+        s.used=write
+        rebuildTopRows(s)
+    end
+end
+local function updateUnitRow(s,label,newValue)
+    if not s.rows or s.used<=0 then return end
+    for i=1,s.used do
+        local row=s.rows[i]
+        if row and row[1]==label then row[2]=newValue end
+    end
+end
+local function rewriteWatchers(s,priv)
+    if not s.watchCount or s.watchCount<=0 or not s.rows or s.used<=0 then return end
+    local prefix=T("선택한 파티원","Targeted by")
+    local targetRow
+    for i=1,s.used do
+        local row=s.rows[i]
+        if row and row.rank==46 and row[1]:find(prefix,1,true)==1 then
+            targetRow=row
+            break
+        end
+    end
+    if not targetRow or type(GetNumGroupMembers)~="function" or type(UnitIsUnit)~="function" then return end
+    local raid=ask(IsInRaid)
+    local n=math.min(40,num(ask(GetNumGroupMembers)) or 0)
+    local limit=raid and n or math.min(4,n-1)
+    local names
+    local count=0
+    local detail=s.detail==true
+    for i=1,limit do
+        local party=(raid and "raid" or "party")..i
+        if ask(UnitIsUnit,party.."target",s.unit)==true and ask(UnitIsUnit,"player",party)==false then
+            count=count+1
+            if detail or count<=2 then
+                local raw=detail and N.rawPlayerName(party) or str(ask(UnitName,party))
+                if raw then
+                    local base=str(ask(UnitName,party)) or raw
+                    local display,changed=N.privacyTransform(priv,"TransformPrimary",party,base,false)
+                    local shown=changed and display or raw
+                    if shown~="" then
+                        names=names or {}
+                        names[#names+1]=N.coloredUnit(party,shown)
+                    end
+                end
+            end
+        end
+    end
+    if names and #names>0 then
+        s.watchNames=table.concat(names,", ")
+        targetRow[1]=prefix.." ("..s.watchCount..")"
+        targetRow[2]=s.watchNames
+    else
+        s.watchNames=nil
+        targetRow[1]=prefix
+        targetRow[2]=tostring(s.watchCount)
+    end
+end
+local function isGuildText(text,rawGuild,rawGuildRealm)
+    if not rawGuild or type(text)~="string" or text=="" then return false end
+    local clean=stripColors(text)
+    if clean==rawGuild or clean=="<"..rawGuild..">" or clean:find("<"..rawGuild.."> ",1,true)==1 then
+        return true
+    end
+    if rawGuildRealm and rawGuildRealm~="" then
+        if clean=="<"..rawGuild.."-"..rawGuildRealm..">" or clean==rawGuild.."-"..rawGuildRealm
+            or clean:find("<"..rawGuild.."-"..rawGuildRealm..">",1,true)==1 then
+            return true
+        end
+    end
+    return false
+end
+local function applyUnitPrivacy(s)
+    local priv=N.privacy and N.privacy()
+    if not priv then
+        if s.privacySig~=nil then
+            s.privacySig,s.privacyView,s.privacyBase=nil,nil,nil
+            s.plan=nil
+        end
+        return false
+    end
+    local u=s.unit
+    if not str(u) then return false end
+    rewriteWatchers(s,priv)
+    local isPlayer,isPet=N.privacyUnitKind(u,s.guid,s)
+    if not isPlayer and not isPet then
+        if s.privacySig~=nil then
+            s.privacySig,s.privacyView,s.privacyBase=nil,nil,nil
+            s.plan=nil
+        end
+        return false
+    end
+    local base=s.faceBody or s.body
+    if type(base)~="table" or not base[1] then return false end
+    local _,titleTail=splitLeadingIcons(base[1][1])
+    local rawName=str(ask(UnitName,u)) or stripColors(titleTail)
+    local displayName,nameChanged=N.privacyTransform(priv,"TransformPrimary",u,rawName,isPet)
+    local rawGuild,rawGuildRealm
+    local displayGuild,guildChanged=nil,false
+    local rawOwner,rawSubLine,rawSubTail,displayOwner,ownerChanged=nil,nil,nil,nil,false
+    local ownerUnit
+    if isPlayer then
+        local g,_,_,gr=ask(GetGuildInfo,u)
+        rawGuild,rawGuildRealm=str(g),str(gr)
+        if not rawGuild then
+            for i=2,math.min(#base,4) do
+                local clean=stripColors(base[i][1])
+                local gTag=clean:match("^<([^<>]+)>$")
+                if gTag and gTag~="" then rawGuild=gTag;break end
+            end
+        end
+        if rawGuild then
+            displayGuild,guildChanged=N.privacyTransform(priv,"TransformSecondary",u,rawGuild,false)
+        end
+    elseif isPet then
+        ownerUnit=findPetOwnerUnit(u)
+        rawOwner=(ownerUnit and N.rawPlayerName(ownerUnit)) or s.petOwnerText
+        rawSubLine,rawSubTail=findPetSubtitleLine(s.body,s.petOwnerText or rawOwner)
+        local subInput=rawSubLine
+        local syntheticTail
+        if not subInput and rawOwner then
+            syntheticTail=N.ko and "의 소환수" or "'s Pet"
+            subInput=rawOwner..syntheticTail
+        end
+        if subInput then
+            local subOut,changed=N.privacyTransform(priv,"TransformSecondary",u,subInput,true)
+            if changed then
+                ownerChanged=true
+                if subOut=="" then
+                    displayOwner=""
+                else
+                    local tail=rawSubTail or syntheticTail
+                    if tail and #subOut>#tail and subOut:sub(-#tail)==tail then
+                        displayOwner=subOut:sub(1,-#tail-1)
+                    else
+                        displayOwner=subOut
+                    end
+                end
+            end
+        end
+    end
+    if not nameChanged and not guildChanged and not ownerChanged then
+        if isPet and ownerUnit and rawOwner then
+            updateUnitRow(s,T("주인","Owner"),rawOwner)
+        end
+        if s.privacySig~=nil then
+            s.privacySig,s.privacyView,s.privacyBase=nil,nil,nil
+            s.plan=nil
+        end
+        return false
+    end
+    local view={}
+    local row1=base[1]
+    if nameChanged then
+        local badges=splitLeadingIcons(row1[1])
+        local newTitle=displayName=="" and badges:gsub("%s+$","") or (badges..displayName)
+        view[1]={newTitle,row1[2],row1[3],row1[4],row1[5],row1[6],row1[7],row1[8]}
+    else
+        view[1]=row1
+    end
+    for i=2,#base do
+        local row=base[i]
+        local text=row[1] or ""
+        local skip=false
+        local replaced
+        if isPlayer and guildChanged then
+            local tabard,rest=text:match("^(|TInterface\\Icons\\INV_Shirt_GuildTabard_01:[^|]+|t%s*)(.*)$")
+            if tabard then
+                if displayGuild=="" then
+                    skip=true
+                else
+                    local colorCode=rest:match("^(|c%x%x%x%x%x%x%x%x)")
+                    local wrapped=(displayGuild:sub(1,1)=="<" and displayGuild:sub(-1)==">") and displayGuild or ("<"..displayGuild..">")
+                    if colorCode then wrapped=colorCode..wrapped.."|r" end
+                    replaced={tabard..wrapped,"",row[3],row[4],row[5],row[6],row[7],row[8]}
+                end
+            elseif isGuildText(text,rawGuild,rawGuildRealm) then
+                if displayGuild=="" then
+                    skip=true
+                else
+                    local wrapped=(displayGuild:sub(1,1)=="<" and displayGuild:sub(-1)==">") and displayGuild or ("<"..displayGuild..">")
+                    replaced={wrapped,row[2],row[3],row[4],row[5],row[6],row[7],row[8]}
+                end
+            end
+        elseif isPet and ownerChanged and rawSubLine then
+            local clean=stripColors(text):gsub("^<([^<>]+)>$","%1")
+            if clean==rawSubLine then
+                if displayOwner=="" then
+                    skip=true
+                else
+                    local subText=rawSubTail and (displayOwner..rawSubTail) or displayOwner
+                    replaced={subText,row[2],row[3],row[4],row[5],row[6],row[7],row[8]}
+                end
+            end
+        end
+        if not skip then view[#view+1]=replaced or row end
+    end
+    s.privacyBase=s.faceBody
+    s.privacyView=view
+    s.faceBody=view
+    if s.companionOnly and isPet and ownerChanged then
+        s.privacyOwnerSaved=true
+        s.privacyOwnerRaw=s.petOwnerText
+        s.privacyOwnerBody=s.companionBody
+        s.petOwnerText=(displayOwner~="" and displayOwner) or nil
+    end
+    local drop={}
+    local hasDrop=false
+    if nameChanged then
+        if displayName=="" then
+            drop[T("이름","Name")]=true;hasDrop=true
+        else
+            updateUnitRow(s,T("이름","Name"),displayName)
+        end
+        if isPlayer then
+            drop[T("서버","Realm")]=true;hasDrop=true
+        end
+    end
+    if isPlayer and guildChanged then
+        drop[T("길드 계급","Guild rank")]=true
+        drop[T("길드 서버","Guild realm")]=true
+        hasDrop=true
+        if displayGuild=="" then
+            drop[T("길드","Guild")]=true
+        else
+            updateUnitRow(s,T("길드","Guild"),displayGuild)
+        end
+    elseif isPet then
+        if ownerChanged then
+            if displayOwner=="" then
+                drop[T("주인","Owner")]=true;hasDrop=true
+            else
+                updateUnitRow(s,T("주인","Owner"),displayOwner)
+            end
+        elseif ownerUnit and rawOwner then
+            updateUnitRow(s,T("주인","Owner"),rawOwner)
+        end
+    end
+    if hasDrop then removeUnitRows(s,drop) end
+    if s.detail==true and type(s.body)=="table" and s.body[1] then
+        local cleanBody={}
+        if nameChanged then
+            cleanBody[1]={displayName,s.body[1][2],s.body[1][3],s.body[1][4],s.body[1][5],s.body[1][6],s.body[1][7],s.body[1][8]}
+        else
+            cleanBody[1]=s.body[1]
+        end
+        for i=2,#s.body do
+            local row=s.body[i]
+            local skip=false
+            local replaced
+            if isPlayer and guildChanged and isGuildText(row[1],rawGuild,rawGuildRealm) then
+                if displayGuild=="" then skip=true
+                else
+                    local wrapped=(displayGuild:sub(1,1)=="<" and displayGuild:sub(-1)==">") and displayGuild or ("<"..displayGuild..">")
+                    replaced={wrapped,row[2],row[3],row[4],row[5],row[6],row[7],row[8]}
+                end
+            elseif isPet and ownerChanged and rawSubLine then
+                local clean=stripColors(row[1]):gsub("^<([^<>]+)>$","%1")
+                if clean==rawSubLine then
+                    if displayOwner=="" then skip=true
+                    else replaced={(rawSubTail and (displayOwner..rawSubTail) or displayOwner),row[2],row[3],row[4],row[5],row[6],row[7],row[8]} end
+                end
+            end
+            if not skip then cleanBody[#cleanBody+1]=replaced or row end
+        end
+        s.body=cleanBody
+    end
+    local sig=table.concat({
+        nameChanged and ("1:"..displayName) or "0",
+        guildChanged and ("1:"..(displayGuild or "")) or "0",
+        ownerChanged and ("1:"..(displayOwner or "")) or "0",
+        tostring(#view),
+    },"\031")
+    if s.privacySig~=sig then
+        s.privacySig=sig
+        s.plan=nil
+    end
+    return isPlayer and guildChanged
+end
 local function unitCard(s,add)
     if s.guildView and s.faceBody==s.guildView then s.faceBody=s.guildBase end
+    if s.privacyView and s.faceBody==s.privacyView then s.faceBody=s.privacyBase end
+    if s.privacyOwnerSaved then
+        if s.companionBody==s.privacyOwnerBody then s.petOwnerText=s.privacyOwnerRaw end
+        s.privacyOwnerSaved,s.privacyOwnerRaw,s.privacyOwnerBody=nil,nil,nil
+    end
     N.unitInfo(s,add)
+    local suppressGuildNotes=applyUnitPrivacy(s)
     if s.companionOnly then return end
     if N.prefs.compactVitals then
         s.healthString=shortMeter(s.healthString)
         s.resource=shortMeter(s.resource)
     end
-    addNotes(s)
+    if suppressGuildNotes then N.purgeGuildNotes(s)
+    else addNotes(s) end
+    if not s.privacySig and s.unit and s.isPlayer then
+        local gf = rawget(_G, "BayzUI_GroupFinder")
+        if type(gf) == "table" and type(gf.GetCompanionSummary) == "function" then
+            local okC, compTxt = pcall(gf.GetCompanionSummary, s.unit, s.name)
+            if okC and str(compTxt) and compTxt ~= "" then
+                add(T("동행", "History"), compTxt, 1)
+            end
+        end
+    end
 end
 local handlers={unit=unitCard,item=item,spell=spell,aura=spell,quest=quest,
     currency=linkFacts,achievement=linkFacts,mount=linkFacts,totem=actionFacts,petaction=actionFacts,

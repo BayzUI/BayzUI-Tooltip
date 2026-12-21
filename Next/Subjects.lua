@@ -524,7 +524,7 @@ function N.capture(s)
     local probes=s.effectProbe
     local effects=0
 
-    local player=s.kind=="item" and (str(ask(NameUtil and NameUtil.FormatUnitNameForDisplay,"player")) or N.playerName("player"))
+    local player=s.kind=="item" and (str(ask(NameUtil and NameUtil.FormatUnitNameForDisplay,"player")) or N.rawPlayerName("player"))
     for i=1,count do
         local l,lr,lg,lb=readSide(_G["GameTooltipTextLeft"..i])
         local r,rr,rg,rb=readSide(_G["GameTooltipTextRight"..i])
@@ -729,9 +729,85 @@ function N.dungeonInfo(s,add)
     end
     if s.dungeonValue then add(s.dungeonLabel,s.dungeonValue,47) end
 end
-function N.playerName(unit)
+local subscribedPrivacy
+local function onPrivacyChange()
+    local s=N.active
+    if s then
+        if s.guildView and s.faceBody==s.guildView then s.faceBody=s.guildBase end
+        if s.privacyView and s.faceBody==s.privacyView then s.faceBody=s.privacyBase end
+        s.privacyView,s.privacyBase,s.privacySig=nil,nil,nil
+        if s.privacyOwnerSaved then
+            if s.companionBody==s.privacyOwnerBody then s.petOwnerText=s.privacyOwnerRaw end
+            s.privacyOwnerSaved,s.privacyOwnerRaw,s.privacyOwnerBody=nil,nil,nil
+        end
+        s.profile,s.petProfile,s.npcProfile=nil,nil,nil
+        s.companionBody,s.companionTitle=nil,nil
+        s.groupTime,s.effects,s.effectUnit=nil,nil,nil
+        s.plan=nil
+    end
+    N.dirty=true
+end
+function N.privacy()
+    local priv=rawget(_G,"BayzUI_Privacy")
+    if type(priv)~="table" then return nil end
+    if subscribedPrivacy~=priv and type(priv.OnChange)=="function" then
+        subscribedPrivacy=priv
+        pcall(priv.OnChange,"Tooltip",onPrivacyChange)
+    end
+    if type(priv.Active)~="function" then return nil end
+    if ask(priv.Active,"tooltip")~=true then return nil end
+    return priv
+end
+function N.privacyUnitKind(unit,guid,s)
+    unit=str(unit)
+    if not unit then return false,false end
+    local g=str(guid) or str(ask(UnitGUID,unit))
+    if g and g:match("^Player%-") then return true,false end
+    if ask(UnitIsPlayer,unit)==true then return true,false end
+    if g and g:match("^Pet%-") then return false,true end
+    if unit=="pet" or unit:match("^partypet%d+$") or unit:match("^raidpet%d+$") then
+        return false,true
+    end
+    if ask(rawget(_G,"UnitIsWildBattlePet"),unit)==true then return false,false end
+    if s and s.petUnit then
+        if s.companionOnly or ask(rawget(_G,"UnitIsBattlePetCompanion"),unit)==true
+            or ask(rawget(_G,"UnitPlayerControlled"),unit)==true or ask(UnitIsUnit,"pet",unit)==true
+            or s.ownerName~=nil or s.petOwnerText~=nil then
+            return false,true
+        end
+        return false,false
+    end
+    if ask(rawget(_G,"UnitPlayerControlled"),unit)==true or ask(rawget(_G,"UnitIsBattlePetCompanion"),unit)==true
+        or ask(UnitIsUnit,"pet",unit)==true then
+        return false,true
+    end
+    return false,false
+end
+function N.privacyTransform(priv,method,unit,rawText,isPet)
+    local fn=priv and priv[method]
+    if type(fn)~="function" then return rawText,false end
+    local ok,out,changed=pcall(fn,unit,rawText,"tooltip",isPet==true)
+    if not ok then return rawText,false end
+    if issecretvalue and (issecretvalue(out) or issecretvalue(changed)) then return rawText,false end
+    if changed==true and type(out)=="string" then return out,true end
+    return rawText,false
+end
+function N.rawPlayerName(unit)
     local first,last=ask(UnitName,unit)
     if not str(first) then return nil end
     if str(last) and last~=ask(GetRealmName) and last~=ask(GetNormalizedRealmName) then return first.." "..last end
     return first
+end
+function N.playerName(unit)
+    local raw=N.rawPlayerName(unit)
+    if not raw then return nil end
+    local priv=N.privacy()
+    if not priv then return raw end
+    local isPlayer,isPet=N.privacyUnitKind(unit)
+    if not isPlayer and not isPet then return raw end
+    local base=str(ask(UnitName,unit)) or raw
+    local display,changed=N.privacyTransform(priv,"TransformPrimary",unit,base,isPet)
+    if not changed then return raw end
+    if display=="" then return "—" end
+    return display
 end
