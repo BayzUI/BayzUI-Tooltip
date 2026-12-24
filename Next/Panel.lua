@@ -1212,6 +1212,12 @@ local function bagFootprint(s,width,limit,screen)
     footprints[nextFootprint]=f
     return f
 end
+function N.forgetFootprint(s)
+    if not s.bagView then return end
+    for i=1,#footprints do
+        if footprints[i].id==s.id then footprints[i].height=nil end
+    end
+end
 local function providerAllowance(body,line,s)
     local extra,bag,gear=false,false,false
     for i=2,#body do
@@ -1577,7 +1583,8 @@ local function newLayout(s,b)
             row.left:SetJustifyV(middle);row.right:SetJustifyV(middle);row.middle=middle
         end
         layout(row,b,rowLeft+start,y,rowRoom-icon,h,right,true)
-        s.plan[i]={height=h,right=right,onlyRight=onlyRight,y=y,broken=broken}
+        s.plan[i]={height=h,right=right,onlyRight=onlyRight,y=y,broken=broken,line=line,
+            measured=onlyRight and src[2] or src[1],textWidth=onlyRight and right or math.max(1,rowRoom-icon-right-7)}
         y=title and (banner+2) or y+h
     end
     for i=#s.plan+1,#b.pool do paint(b.pool[i]) end
@@ -1811,6 +1818,25 @@ function N.syncHint(s)
     local hint=N.card.hint
     if N.public(hint:GetText())~=note then hint:SetText(note) end
 end
+-- A use effect or price line can arrive after the card was laid out and land in a one-line slot.
+-- Returns true when a changed row no longer fits the height it was given.
+local function outgrown(s,b,body)
+    if s.kind~="item" and s.kind~="spell" then return false end
+    local probe=b.probe
+    for i=2,math.min(#s.plan,#body) do
+        local fmt,row=s.plan[i],body[i]
+        local text=fmt.onlyRight and row[1]=="" and row[2] or row[1]
+        if text~="" and fmt.measured~=text then
+            fmt.measured=text
+            typeface(probe,"GameFontHighlight",false,false)
+            probe:SetWidth(fmt.textWidth)
+            probe:SetText(text)
+            local need=math.min(4*fmt.line,math.ceil(N.num(ask(probe.GetStringHeight,probe)) or 0))
+            if need>fmt.height then return true end
+        end
+    end
+    return false
+end
 function N.draw(s)
     bindRefont()
     local body=s.faceBody or s.body
@@ -1822,6 +1848,10 @@ function N.draw(s)
     if s.plan and s.fontRev~=fRev then s.plan=nil end
     if s.plan and s.draft and #body>1 and not s.loading and not s.borrowedTitle then
         s.plan,s.draft=nil,false
+    end
+    if s.plan and outgrown(s,b,body) then
+        s.plan=nil
+        N.forgetFootprint(s)
     end
     if not s.plan then
         local draft=s.draft==nil and s.kind=="item" and not s.special and #body<=1

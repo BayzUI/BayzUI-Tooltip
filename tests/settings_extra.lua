@@ -36,9 +36,9 @@ officer=true;h:Refresh()
 expect(shownRow("showGuildOfficerNote"))
 
 local unitFlags={"showGuildMemberNote","showGuildOfficerNote","foreignMapOnly","hidePvpText","hideFrameHint","compactVitals"}
-local itemFlags={"showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint"}
+local itemFlags={"showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint","hideDisenchant"}
 local allFlags={"showGuildMemberNote","showGuildOfficerNote","foreignMapOnly","hidePvpText","hideFrameHint",
-    "compactVitals","showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint","showMinimapIcon"}
+    "compactVitals","showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint","hideDisenchant","showMinimapIcon"}
 
 for _,key in ipairs(unitFlags) do
     eq(p[key],false,key)

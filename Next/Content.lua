@@ -578,6 +578,10 @@ local function item(s,add)
     if not prefs.hidePrices and num(bid) and bid>0 then
         addPrice(add,T("판매","Sell"),s.sale and 101 or 32,bid,amount or 1)
     end
+    if s.place and not s.external.price then
+        N.disenchantFacts(s.id,quality,s.level or level,not bound and not otherMarket and ah or nil,bid,s.detail,
+            function(label,value,shown,text) addPrice(add,label,33,value,1,nil,shown,text) end,add)
+    end
     if not prefs.hideStack and num(stack) and stack>1 then add(T("겹침 한도","Stack limit"),stack,0) end
 
     local knownMaxCharges = s.id==9449 and 3 or nil
@@ -1606,7 +1610,7 @@ local function family(s,e)
     local name=e[1]
     if name==T("획득처","Source") or e.rank==76 or e.rank==85 or e.rank==57 then return 2 end
     if name==T("보유 수량","Owned") or name==T("보유","Owned") or e.rank==75 then return 3 end
-    if e.rank==31 or e.rank==32 or e.rank==35 or e.rank==54 or e.rank==70 or e.rank==101
+    if e.rank==31 or e.rank==32 or e.rank==33 or e.rank==35 or e.rank==54 or e.rank==70 or e.rank==101
         or name:find(T("구입","Buy"),1,true)==1 then return 4 end
     return 1
 end
@@ -1806,7 +1810,7 @@ function N.pinnedItem(frame,data)
         row[1],row[2]=label,value
         pinnedRows[used]=row
     end
-    local _,level,_,_,loc,_,bid,binding=inspectItem(key)
+    local quality,level,_,_,loc,_,bid,binding=inspectItem(key)
     if not str(loc) then
         local _,_,_,place=ask(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,key)
         loc=place
@@ -1826,13 +1830,19 @@ function N.pinnedItem(frame,data)
     if not prefs.hideOwned and settings.showBagCount~=false then
         add(T("보유 수량","Owned"),stock(subject))
     end
+    local auction
     if not prefs.hidePrices and settings.showAuctionPrice~=false and binding~=1 then
         local unit,age,other,isCommunity=market(subject)
         if unit and not other then
             local badgeDisplay,badgePlain=ahRatioBadge(unit,bid)
             local mLabel=isCommunity and age or (T("시세 · ","Market · ")..age)
             addPrice(add,mLabel,0,unit,1,nil,badgeDisplay,badgePlain)
+            auction=unit
         end
+    end
+    if str(loc) and N.equipmentSlot(loc) then
+        N.disenchantFacts(id,quality,N.itemLevel(key,level) or level,auction,bid,false,
+            function(label,value,shown,text) addPrice(add,label,0,value,1,nil,shown,text) end,add)
     end
     if used==0 then return end
 

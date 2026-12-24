@@ -712,6 +712,12 @@ local function options(build,add)
         end
     end
 end
+local function groupGain(s,add)
+    local finder=BayzUI_BestGear
+    local row=ask(finder and finder.PeekGroupUpgrades,s.link or s.id)
+    local label,text=str(N.read(row,"label")),str(N.read(row,"text"))
+    if label and text and s.getter~="GetInventoryItem" then add(label,text,77) end
+end
 local function assessment(s,add)
     local finder=BayzUI_BestGear
     local choice=ask(finder and finder.PeekTooltipComparison,s.link or s.id,s.getter,s.arg1,s.arg2,s.detail)
@@ -788,6 +794,82 @@ local function assessment(s,add)
     if choice.enchant and not N.prefs.showEnchantInfo then add(T("마법부여","Enchant"),choice.enchant,0) end
     if choice.partial then add(T("점수 제외","Unscored"),T("수치 확인이 어려운 효과","Unverified effects"),0) end
 end
+local FALLBACK_GATHER = {
+    peacebloom = { "herb", 1 }, ["평온초"] = { "herb", 1 },
+    silverleaf = { "herb", 1 }, ["은엽수 잎"] = { "herb", 1 },
+    earthroot = { "herb", 15 }, ["뱀뿌리"] = { "herb", 15 },
+    mageroyal = { "herb", 50 }, ["마법초"] = { "herb", 50 },
+    briarthorn = { "herb", 70 }, ["찔레가시"] = { "herb", 70 },
+    stranglekelp = { "herb", 85 }, ["갈래물풀"] = { "herb", 85 },
+    bruiseweed = { "herb", 100 }, ["생채기풀"] = { "herb", 100 },
+    ["wild steelbloom"] = { "herb", 115 }, ["야생 철쭉"] = { "herb", 115 },
+    ["grave moss"] = { "herb", 120 }, ["무덤이끼"] = { "herb", 120 },
+    kingsblood = { "herb", 125 }, ["왕꽃잎풀"] = { "herb", 125 },
+    liferoot = { "herb", 150 }, ["생명의 뿌리"] = { "herb", 150 },
+    fadeleaf = { "herb", 160 }, ["미명초"] = { "herb", 160 },
+    goldthorn = { "herb", 170 }, ["황금가시"] = { "herb", 170 },
+    ["khadgar's whisker"] = { "herb", 185 }, ["카드가의 수염"] = { "herb", 185 },
+    wintersbite = { "herb", 195 }, ["겨울서리풀"] = { "herb", 195 },
+    firebloom = { "herb", 205 }, ["화염초"] = { "herb", 205 },
+    ["purple lotus"] = { "herb", 210 }, ["보라 연꽃"] = { "herb", 210 },
+    ["arthas' tears"] = { "herb", 220 }, ["아서스의 눈물"] = { "herb", 220 },
+    sungrass = { "herb", 230 }, ["태양풀"] = { "herb", 230 },
+    blindweed = { "herb", 235 }, ["실명초"] = { "herb", 235 },
+    ["ghost mushroom"] = { "herb", 245 }, ["유령버섯"] = { "herb", 245 },
+    gromsblood = { "herb", 250, true }, ["그롬의 피"] = { "herb", 250, true },
+    ["golden sansam"] = { "herb", 260, true }, ["황금 산삼"] = { "herb", 260, true },
+    dreamfoil = { "herb", 270, true }, ["꿈풀"] = { "herb", 270, true },
+    ["mountain silversage"] = { "herb", 280, true }, ["은초롱이"] = { "herb", 280, true },
+    plaguebloom = { "herb", 285, true }, ["역병초"] = { "herb", 285, true }, ["슬픔이끼"] = { "herb", 285, true },
+    icecap = { "herb", 290, true }, ["얼음송이"] = { "herb", 290, true },
+    ["black lotus"] = { "herb", 300, true }, ["검은 연꽃"] = { "herb", 300, true },
+    demonsage = { "herb", 300, true }, ["악마현자"] = { "herb", 300, true },
+    marefoil = { "herb", 300, true }, ["악몽풀"] = { "herb", 300, true },
+    ["copper vein"] = { "mine", 1 }, ["구리 광맥"] = { "mine", 1 },
+    ["tin vein"] = { "mine", 65 }, ["주석 광맥"] = { "mine", 65 },
+    ["silver vein"] = { "mine", 75 }, ["은 광맥"] = { "mine", 75 },
+    ["iron deposit"] = { "mine", 125 }, ["철 광맥"] = { "mine", 125 },
+    ["gold vein"] = { "mine", 155 }, ["금 광맥"] = { "mine", 155 },
+    ["mithril deposit"] = { "mine", 175 }, ["미스릴 광맥"] = { "mine", 175 },
+    ["truesilver deposit"] = { "mine", 230 }, ["진은 광맥"] = { "mine", 230 },
+    ["dark iron deposit"] = { "mine", 230 }, ["검은무쇠 광맥"] = { "mine", 230 },
+    ["small thorium vein"] = { "mine", 245 }, ["작은 토륨 광맥"] = { "mine", 245 },
+    ["rich thorium vein"] = { "mine", 275 }, ["풍부한 토륨 광맥"] = { "mine", 275 },
+}
+
+local function gatherFallback(variant, add)
+    local raw = str(variant)
+    if not raw then return end
+    local parts, seen = {}, {}
+    for line in raw:gmatch("[^\r\n]+") do
+        local clean = line:gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        clean = clean:match("^[ \t]*(.-)[ \t]*$")
+        if clean and clean ~= "" then
+            local lower = clean:lower()
+            local info = FALLBACK_GATHER[lower]
+            if not info then
+                local stripped = lower:match("^%S+%s+(.+)$")
+                if stripped then info = FALLBACK_GATHER[stripped] end
+            end
+            if info then
+                local prof = info[1] == "herb" and T("약초채집", "Herbalism") or T("채광", "Mining")
+                local entry = prof .. " " .. info[2]
+                if info[3] then
+                    entry = entry .. " · " .. T("검은 연꽃 보너스 (1~3%)", "Black Lotus bonus (1–3%)")
+                end
+                if not seen[entry] then
+                    seen[entry] = true
+                    parts[#parts + 1] = entry
+                end
+            end
+        end
+    end
+    if #parts > 0 then
+        add(T("채집", "Gathering"), table.concat(parts, " / "), 86)
+        return true
+    end
+end
+
 function N.checkedFacts(s,add)
     s.primarySource=nil
     local shift=ask(IsShiftKeyDown)==true
@@ -800,7 +882,7 @@ function N.checkedFacts(s,add)
     if s.kind=="unit" and N.dungeonInfo then N.dungeonInfo(s,add) end
     if s.special or (not s.id and not (s.variant and (s.kind=="object" or s.kind=="minimap"))) then return end
     if s.kind=="item" then
-        if s.place and not s.external.gear then assessment(s,add) end
+        if s.place and not s.external.gear then assessment(s,add);groupGain(s,add) end
         if not s.dropLine and not N.prefs.hideSource and N.api.db.item.showSourceInfo~=false and not N.sources[s.id] and s.id~=274030 then import(s,add,"source",76) end
         import(s,add,"craft",57)
         if not N.prefs.hideOwned and N.api.db.item.showCollectionStatus~=false and not s.external.collection
@@ -809,5 +891,7 @@ function N.checkedFacts(s,add)
     elseif s.kind=="unit" then import(s,add,"npc",52)
     elseif s.kind=="spell" then import(s,add,"craft",49)
     elseif s.kind=="quest" then import(s,add,"objective",87)
-    elseif s.kind=="object" or s.kind=="minimap" then import(s,add,"gather",86) end
+    elseif s.kind=="object" or s.kind=="minimap" then
+        if not import(s,add,"gather",86) and s.variant then gatherFallback(s.variant,add) end
+    end
 end

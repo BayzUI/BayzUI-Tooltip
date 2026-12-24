@@ -1,4 +1,4 @@
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: BayzUI - Tooltip
 ## Title-enUS: BayzUI - Tooltip
 ## Title-koKR: BayzUI - Tooltip
@@ -42,6 +42,8 @@ Next\Session.lua
 Next\Subjects.lua
 Next\Inspect.lua
 Next\Observations.lua
+Next\DisenchantData.lua
+Next\Disenchant.lua
 Next\Content.lua
 Next\Panel.lua
 Next\Attachments.lua

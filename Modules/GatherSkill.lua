@@ -44,7 +44,23 @@ local HERB_NODES = {
     [13466] = { 285, "Plaguebloom",         "슬픔이끼" },
     [13467] = { 290, "Icecap",              "얼음송이" },
     [13468] = { 300, "Black Lotus",         "검은 연꽃" },
+    [248821] = { 300, "Demonsage",          "악마현자" },
+    [248823] = { 300, "Marefoil",           "악몽풀" },
 }
+
+-- Dec 17 WoW Forever hotfix: 9 endgame herbs have 1-3% chance to drop a bonus Black Lotus
+local BLACK_LOTUS_BONUS_HERBS = {
+    [8846] = true,   -- Gromsblood
+    [13464] = true,  -- Golden Sansam
+    [13463] = true,  -- Dreamfoil
+    [13465] = true,  -- Mountain Silversage
+    [13466] = true,  -- Plaguebloom
+    [13467] = true,  -- Icecap
+    [13468] = true,  -- Black Lotus
+    [248821] = true, -- Demonsage
+    [248823] = true, -- Marefoil
+}
+GatherSkill.BLACK_LOTUS_BONUS_HERBS = BLACK_LOTUS_BONUS_HERBS
 
 local ORE_NODES = {
     { 1,   "Copper Vein",                     "구리 광맥" },
@@ -86,7 +102,7 @@ function GatherSkill.addHerbItemName(itemID)
     itemName = isCallOk and nosecret(itemName) or nil
     if type(itemName) ~= "string" or itemName == "" then return false end
     if not nodeByName[itemName] then
-        nodeByName[itemName] = { HERBALISM, HERB_NODES[itemID][1] }
+        nodeByName[itemName] = { HERBALISM, HERB_NODES[itemID][1], BLACK_LOTUS_BONUS_HERBS[itemID] == true or nil }
     end
     return true
 end
@@ -98,8 +114,8 @@ function GatherSkill.buildNodeTable()
         nodeByName[oreEntry[2]] = nodeInfo
         if oreEntry[3] then nodeByName[oreEntry[3]] = nodeInfo end
     end
-    for _, herbEntry in pairs(HERB_NODES) do
-        local nodeInfo = { HERBALISM, herbEntry[1] }
+    for itemID, herbEntry in pairs(HERB_NODES) do
+        local nodeInfo = { HERBALISM, herbEntry[1], BLACK_LOTUS_BONUS_HERBS[itemID] == true or nil }
         nodeByName[herbEntry[2]] = nodeInfo
         nodeByName[herbEntry[3]] = nodeInfo
     end
@@ -294,7 +310,7 @@ local function herbKey(itemID)
             itemName = isCallOk and nosecret(itemName) or nil
             if type(itemName) == "string" and itemName ~= "" then label = itemName end
         end
-        nodeMeta[key] = { HERBALISM, herbEntry[1], label or herbEntry[2] }
+        nodeMeta[key] = { HERBALISM, herbEntry[1], label or herbEntry[2], BLACK_LOTUS_BONUS_HERBS[itemID] == true or nil }
     end
     return key
 end
@@ -791,6 +807,10 @@ function GatherSkill.prepare()
 end
 
 local function lineRow(text) return { text = text, r = 1, g = 0.82, b = 0 } end
+local function lotusBonusRow()
+    local msg = addon.EL("gatherBlackLotusBonus") or "Bonus: 1-3% extra Black Lotus chance"
+    return { text = "|cff6ee7b7" .. msg .. "|r", r = 0.43, g = 0.91, b = 0.72 }
+end
 
 provide({
     id = GATHER_IDS.object, kinds = "object", slot = "gather", builtin = true,
@@ -802,7 +822,9 @@ provide({
         if not titleText then return nil end
         local nodeInfo = GatherSkill.lookupNode(GatherSkill.cleanName(titleText))
         if not nodeInfo then return nil end
-        return { lineRow(GatherSkill.composeLine(nodeInfo[1], nodeInfo[2])) }
+        local out = { lineRow(GatherSkill.composeLine(nodeInfo[1], nodeInfo[2])) }
+        if nodeInfo[3] then out[#out + 1] = lotusBonusRow() end
+        return out
     end,
 })
 
@@ -812,9 +834,12 @@ GatherSkill.measured = measured
 
 local function nodeRows(nodes, labelEach)
     local out = {}
+    local hasLotusBonus = false
     for _, meta in ipairs(nodes) do
         out[#out + 1] = lineRow(GatherSkill.composeLine(meta[1], meta[2], labelEach and meta[3] or nil))
+        if meta[4] then hasLotusBonus = true end
     end
+    if hasLotusBonus then out[#out + 1] = lotusBonusRow() end
     return out[1] and out or nil
 end
 
@@ -875,7 +900,7 @@ provide({
                 if nodeName ~= "" and not seenNames[nodeName] then
                     seenNames[nodeName] = true
                     local nodeInfo = GatherSkill.lookupNode(nodeName)
-                    if nodeInfo then foundNodes[#foundNodes + 1] = { nodeInfo[1], nodeInfo[2], nodeName } end
+                    if nodeInfo then foundNodes[#foundNodes + 1] = { nodeInfo[1], nodeInfo[2], nodeName, nodeInfo[3] } end
                 end
             end
         end

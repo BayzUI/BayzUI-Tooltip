@@ -66,5 +66,27 @@ local whole=rect()
 describe(longer);post[1](t,t.data)
 stable(whole,30)
 leave()
+-- A use effect that arrives after the first layout takes the slot of a one-line row
+local effect="사용 효과: 복잡한 구조의 자물쇠가 달린 문을 폭파하여 엽니다. (1초 후 재사용 가능)"
+local costs="제작 시 개당 26은 65동  ·  제작 순익 +20은 21동 (+76%) 그리고 더 긴 설명이 이어집니다"
+local early={belt,"요구 사항: 기계공학 (200)","판매 가격: 9은",costs,"BayzUI - Professions"}
+local late={belt,effect,"요구 사항: 기계공학 (200)","판매 가격: 9은",costs,"BayzUI - Professions"}
+GameTooltipTextLeft1.GetTextColor=function() return 0,.44,.87,1 end
+describe(early);final=early
+enter();step(2)
+local s=N.active
+local firstPlan=s.plan
+describe(late);post[1](t,t.data);step(3)
+eq(N.active,s,"same hover");expect(s.plan~=firstPlan,"late effect must be laid out again")
+local probe=N.card.probe
+for i=2,#s.plan do
+    probe:SetWidth(s.plan[i].textWidth);probe:SetText(s.body[i][1])
+    expect(math.ceil(probe:GetStringHeight())<=s.plan[i].height,"row "..i.." is cut")
+end
+eq(#s.plan,#s.body,"no row dropped")
+local kept=s.plan
+step(60)
+eq(s.plan,kept,"laid out once")
+leave()
 eq(A.metrics.errors,0)
 report="placeholder first fill settles once: colour, rows and worn set OK"

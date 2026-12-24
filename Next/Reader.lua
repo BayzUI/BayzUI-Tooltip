@@ -1265,6 +1265,12 @@ local function toggleRow(key,ko,en,hideFn,afterFn)
     }
 end
 
+local function disenchantRow()
+    local row=toggleRow("hideDisenchant","","",function() return N.prefs.hidePrices==true end)
+    row.text=function() return N.disenchantWord("toggle") end
+    return row
+end
+
 local function choiceRow(key,ko,en,opts)
     return {
         kind="choice",
@@ -1769,6 +1775,8 @@ local function buildTabs()
                                 saveLauncher(nil,nil)
                                 N.syncLauncher()
                                 N.prefs.optionsPlace=nil
+                                N.anchorRevision=(N.anchorRevision or 0)+1
+                                N.dirty=true
                                 if handle and handle.ResetPlace then handle:ResetPlace() end
                                 notice(T("툴팁 기본 위치·간격과 창·아이콘 위치를 초기화했습니다.","Tooltip position, offsets, icon and window reset."))
                             end,
@@ -1836,6 +1844,7 @@ local function buildTabs()
                         toggleRow("hideStack","겹침 한도","Stack limit"),
                         toggleRow("hideSource","획득처","Sources"),
                         toggleRow("hidePrices","가격과 시세","Prices"),
+                        disenchantRow(),
                     },
                 },
                 {
@@ -1903,13 +1912,6 @@ local function buildTabs()
                         },
                         {
                             kind="action",
-                            key="displayAnchorWidget",
-                            text={"기본 위치 위젯 조절","Position widget"},
-                            tone="steel",
-                            run=toggleAnchorWidget,
-                        },
-                        {
-                            kind="action",
                             key="reset",
                             text={"간격 기본값 복원","Reset offsets"},
                             tone="steel",
@@ -1918,86 +1920,6 @@ local function buildTabs()
                                 updateOffsets(N.cursorGap,N.cursorGap)
                                 N.dirty=true
                             end,
-                        },
-                        {
-                            kind="action",
-                            key="resetPos",
-                            text={"창·아이콘 위치 초기화","Reset Window & Icon Position"},
-                            tone="steel",
-                            icon="reset",
-                            run=function(w)
-                                if N.prefs then
-                                    N.prefs.optionsPlace=nil
-                                    N.prefs.launcherX=nil
-                                    N.prefs.launcherY=nil
-                                    N.prefs.x=nil
-                                    N.prefs.y=nil
-                                end
-                                if launcher and launcher.PlaceLauncher then launcher:PlaceLauncher(nil,nil) end
-                                if anchorWidget and anchorWidget:IsShown() then refreshAnchorWidget() end
-                                if w and w.ResetPlace then w:ResetPlace() end
-                                N.anchorRevision=N.anchorRevision+1
-                                N.dirty=true
-                                notice(T("창·아이콘·툴팁 기본 위치를 초기화했습니다.","Window, icon and default tooltip positions reset."))
-                            end,
-                        },
-                    },
-                },
-                {
-                    column=2,
-                    text={"설정 프로필","Profiles"},
-                    rows={
-                        {
-                            kind="choice",
-                            key="slot",
-                            text={"프로필 선택","Profile slot"},
-                            list=false,
-                            options=slotOptions,
-                            get=function() return state.slot end,
-                            set=function(v)
-                                state.confirm=nil
-                                state.slot=math.max(1,math.min(slotCount(),math.floor(N.num(v) or 1)))
-                            end,
-                        },
-                        {
-                            kind="action",
-                            key="save",
-                            text={"현재 설정 저장","Save current settings"},
-                            tone="steel",
-                            icon="save",
-                            run=function() profileAction("save") end,
-                        },
-                        {
-                            kind="action",
-                            key="load",
-                            text={"선택한 프로필 적용","Load selected profile"},
-                            tone="green",
-                            run=function() profileAction("load") end,
-                        },
-                        {
-                            kind="action",
-                            key="copy",
-                            text=function()
-                                return T("저장한 설정 복사","Copy saved profile").." → "..profileName(state.slot%slotCount()+1)
-                            end,
-                            tone="steel",
-                            icon="copy",
-                            run=function() profileAction("copy") end,
-                        },
-                        {
-                            kind="action",
-                            key="defaults",
-                            text={"현재 툴팁 설정 초기화","Reset current tooltip settings"},
-                            tone="red",
-                            icon="reset",
-                            run=function() profileAction("defaults") end,
-                        },
-                        {
-                            kind="note",
-                            key="profileHint",
-                            lines=2,
-                            text={"프로필에는 툴팁 표시 설정만 저장됩니다.\n전체 스킨, 시세와 기록은 유지됩니다.",
-                                "Profiles save tooltip display settings only.\nShared skins, prices and history stay unchanged."},
                         },
                     },
                 },

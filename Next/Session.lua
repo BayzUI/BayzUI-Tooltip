@@ -57,7 +57,7 @@ end
 local filterKeys={"hideInCombat","hideInInstance","hideAlways","hideInInstanceCombat"}
 local filterChoices={false,"unit","item","spell","all","worldUnit","frameUnit","actionBar","worldTip","frameTip","expBar"}
 local extraFlags={"showMinimapIcon","showGuildMemberNote","showGuildOfficerNote","foreignMapOnly",
-    "hidePvpText","hideFrameHint","compactVitals","showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint"}
+    "hidePvpText","hideFrameHint","compactVitals","showExpansionIcon","showEnchantInfo","showBattlePetLevel","hideCurrencyHint","hideDisenchant"}
 function N.restoreExtraFlags(dst,src)
     for _,key in ipairs(extraFlags) do dst[key]=src[key]==true end
 end
