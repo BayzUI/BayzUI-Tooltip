@@ -1,9 +1,9 @@
-# v1.0.5
+# v1.0.6
 
 ### 한국어
-- 수정: 상인 창에서 장비에 마우스를 올리면 뒤에서 깜빡이던 게임 기본 비교 창이 보이지 않게 했습니다.
-- 수정: 늦게 불러온 설명이나 긴 획득처가 한 줄로 잘리던 문제를 고쳤습니다. 이제 여러 줄로 나옵니다.
+- 변경: 처음 설치하면 화면의 애드온 아이콘 줄이 새 기본 위치에서 시작합니다.
+- 이미 쓰고 계신 분의 위치와 설정은 바뀌지 않습니다.
 
 ### English
-- Fixed: the default comparison tooltip is now kept hidden behind ours when hovering gear at a merchant, where it used to flicker.
-- Fixed: descriptions that load late and long source lines are no longer cut to a single line.
+- Changed: on a first install, the row of addon icons starts at a new default place.
+- If you already use this addon, your places and settings stay as they are.
