@@ -64,7 +64,7 @@ function cases.test_tooltip_item_width_recovers_after_refill()
     surface("GetInventoryItem","player",9)
     local r=item();expect(N.card.width>180);t:SetWidth(12)
     local long=string.rep("원정대 ",38)
-    push("source","장소",long);stable(r,4);readall(long)
+    push("source","장소",long);settle(r,4);readall(long)
 end
 
 function cases.test_tooltip_whole_addon_load()
@@ -121,7 +121,7 @@ function cases.test_tooltip_long_rows_next_line_1204()
     local r=item()
     local text=string.rep("하이잘 정상 · 지하굴 ",60)
     expect(not A.Publish(A.Current(),"source","출처",string.rep("가",900),true))
-    push("source","출처",text);stable(r,4);readall(text)
+    push("source","출처",text);settle(r,4);readall(text)
 end
 
 function cases.test_tooltip_wraps_unbroken_text_and_columns()
@@ -320,7 +320,7 @@ function cases.test_tooltip_combat_party_spell_pin_through_native_refill()
     login()
     fighting=true;t.owner=CreateFrame("Button","PartyMember1")
     offer(15,{"치유"},3);local r=rect();t.GetWidth=function() return secret end
-    offer(15,{"치유","즉시 시전"},3);stable(r,4);has("즉시 시전");eq(t.owner.name,"PartyMember1")
+    offer(15,{"치유","즉시 시전"},3);settle(r,4);has("즉시 시전");eq(t.owner.name,"PartyMember1")
 end
 
 function cases.test_tooltip_bag_comparison_stays_put_during_one_pixel_refills()
@@ -983,7 +983,7 @@ function cases.test_tooltip_items_auction_row_stable()
     C_Item.GetItemInfo=function(key)if not cold then return "장비",key,2,30,1,"","",1,"INVTYPE_CHEST",1,5,4,1,key=="item:1" and 1 or 2 end end
     N.account.auctionLastScan=GetServerTime()
     listing(1,520);local r=item(1);lacks("시세");cold=true;fire("BAG_UPDATE_DELAYED");stable(r,1);lacks("시세")
-    cold=false;local r2=item(2);has("최근 조회에 없음");listing(2,4321);fire("BAG_UPDATE_DELAYED");stable(r2,1);has("43은 21동")
+    cold=false;local r2=item(2);has("최근 조회에 없음");listing(2,4321);fire("BAG_UPDATE_DELAYED");settle(r2,3);has("43은 21동")
 end
 
 function cases.test_tooltip_items_row_set_fixed_and_shift()

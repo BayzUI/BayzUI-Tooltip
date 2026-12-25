@@ -1614,6 +1614,28 @@ local function family(s,e)
         or name:find(T("구입","Buy"),1,true)==1 then return 4 end
     return 1
 end
+local function factOffset(width)
+    return math.floor(math.min(96,math.max(72,width*.31)))
+end
+-- 획득처처럼 긴 값은 한 줄에 다 들어가지 않으면 두 줄로 쓴다
+local function tallFact(s,row)
+    local seen=s.tallText
+    if not seen then seen={};s.tallText=seen end
+    local value=row[2]
+    if seen[value]==nil then
+        seen[value]=N.textSpan(value)>s.room-factOffset(s.room)-2
+    end
+    return seen[value]
+end
+function N.factsGrew(s)
+    if s.bagView then return false end
+    local seen=s.tallText or {}
+    for i=1,s.used do
+        local row=s.rows[i]
+        if row.rank>0 and seen[row[2]]==nil and tallFact(s,row) then return true end
+    end
+    return false
+end
 local function selectFacts(s,limit)
     local pick=s.picks or {}
     s.picks=pick
@@ -1629,6 +1651,7 @@ local function selectFacts(s,limit)
         if extra and extras>=5 then return end
         local nextHeight=height+16+(seen[group] and 0 or 14)
         if nextHeight>limit then return end
+        v.tall=nil
         count=count+1
         if extra then extras=extras+1 end
         pick[count]=v
@@ -1647,6 +1670,10 @@ local function selectFacts(s,limit)
         if row~=s.top and row~=s.next and row.rank>0 and row.rank<25 then include(row) end
     end
     s.pickCount=count
+
+    for i=1,count do
+        if height+14<=limit and tallFact(s,pick[i]) then pick[i].tall=true;height=height+14 end
+    end
     return height
 end
 function N.prepareItemRows(s,limit)
@@ -1659,6 +1686,9 @@ function N.prepareItemRows(s,limit)
     end
     local used=selectFacts(s,limit)
     if used==0 then return 0 end
+    for i=1,s.used do
+        if s.rows[i].rank>0 then tallFact(s,s.rows[i]) end
+    end
 
     if s.place and s.level and not N.prefs.hideItemLevel and not s.external.gear
         and s.selectedFamilies[3] then
@@ -1677,9 +1707,9 @@ local function sectionName(i)
     elseif i==3 then return T("보유","Owned") else return T("시세","Value") end
 end
 local function at(font,b,x,y,width,h)
-    if font.sectionX==x and font.sectionY==y and font.sectionW==width and font.sectionOwner==b.sectionSerial then return end
-    N.placeText(font,b,x,y,width,h,false)
-    font.sectionX,font.sectionY,font.sectionW,font.sectionOwner=x,y,width,b.sectionSerial
+    if font.sectionX==x and font.sectionY==y and font.sectionW==width and font.sectionH==h and font.sectionOwner==b.sectionSerial then return end
+    N.placeText(font,b,x,y,width,h,h>16)
+    font.sectionX,font.sectionY,font.sectionW,font.sectionH,font.sectionOwner=x,y,width,h,b.sectionSerial
 end
 function N.paintItemRows(b,s,x,y,width)
     local active=s.kind=="item" and y and s.sectionHeight
@@ -1707,13 +1737,13 @@ function N.paintItemRows(b,s,x,y,width)
         local first,second=false,false
         local marketLead=T("시세 · ","Market · ")
         local lower=y+s.sectionHeight
-        local offset=math.floor(math.min(96,math.max(72,width*.31)))
+        local offset=factOffset(width)
         for i=1,4 do
             local head=groups[i]
             if s.selectedFamilies[i] then
                 if s.bagView and s.place and (i==3 or i==4 and not s.selectedFamilies[3]) then
                     local size=i==3 and s.selectedFamilies[4] and 28 or 14
-                    for k=1,s.pickCount do if s.picks[k].group>=i then size=size+16 end end
+                    for k=1,s.pickCount do if s.picks[k].group>=i then size=size+(s.picks[k].tall and 30 or 16) end end
                     y=math.max(y,lower-size)
                 end
                 local span=N.ko and 28 or 46
@@ -1742,7 +1772,7 @@ function N.paintItemRows(b,s,x,y,width)
                             if i==3 then s.stockY=y end
                         end
                         at(row.left,b,x+2,y,offset-6,16)
-                        at(row.right,b,x+offset,y,width-offset-2,16)
+                        at(row.right,b,x+offset,y,width-offset-2,e.tall and 30 or 16)
 
                         local caption=e[1]
                         if i==4 and caption:sub(1,#marketLead)==marketLead and #caption>#marketLead then
@@ -1754,7 +1784,7 @@ function N.paintItemRows(b,s,x,y,width)
                         elseif e.rank>=80 then showField(row.right,e[2],.68,.91,.39)
                         else showField(row.right,e[2],N.palette("itemInfo",.97,.98,1)) end
                         if s.bagView and i>=2 and ask(row.right.IsTruncated,row.right) then s.moreBagLines=true end
-                        y=y+16
+                        y=y+(e.tall and 30 or 16)
                     end
                 end
             elseif head then hideField(head.font);hideField(head.bar) end

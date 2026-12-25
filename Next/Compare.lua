@@ -544,11 +544,44 @@ local function restore(s,p)
     set[p]=nil
     if ask(p.GetAlpha,p)==0 then pcall(p.SetAlpha,p,alpha) end
 end
+local vault
+local held={}
+local function letGo(p)
+    local was=held[p]
+    if not was or not writable(p) then return end
+    held[p]=nil
+    if ask(p.GetParent,p)~=vault then return end
+    N.returning=true
+    pcall(p.SetParent,p,was.parent)
+    if was.strata then pcall(p.SetFrameStrata,p,was.strata) end
+    if was.level then pcall(p.SetFrameLevel,p,was.level) end
+    N.returning=nil
+end
+local function hold(s,p)
+    if not p or not writable(p) or not p.SetParent then return end
+    if ask(p.IsShown,p) and belongs(p,s)~=true then
+        if belongs(p,s)==false then letGo(p) end
+        return
+    end
+    local parent=ask(p.GetParent,p)
+    if vault and parent==vault then return end
+    if not parent then return end
+    if not vault then
+        vault=CreateFrame("Frame",nil,UIParent)
+        vault:SetAllPoints(UIParent)
+        vault:Hide()
+    end
+    held[p]={parent=parent,strata=str(ask(p.GetFrameStrata,p)),level=N.num(ask(p.GetFrameLevel,p))}
+    pcall(p.SetParent,p,vault)
+end
 local function release(s)
     resume(s)
-    if not s.muted then return end
-    for p in pairs(s.muted) do restore(s,p) end
-    if not next(s.muted) then s.muted=nil end
+    if s.muted then
+        for p in pairs(s.muted) do restore(s,p) end
+        if not next(s.muted) then s.muted=nil end
+    end
+    letGo(ShoppingTooltip1)
+    letGo(ShoppingTooltip2)
 end
 local function mask(s,p)
     if not p then return end
@@ -615,7 +648,7 @@ function N.attachShopping(s,checked)
         end
         for i=1,2 do
             local p=i==1 and ShoppingTooltip1 or ShoppingTooltip2
-            if p and confirmed(p) then mask(s,p) end
+            if p and confirmed(p) then mask(s,p);hold(s,p) end
         end
         return
     end
@@ -623,7 +656,10 @@ function N.attachShopping(s,checked)
     local first=mask(s,ShoppingTooltip1)
     if pair and first==false then yieldPair(s);return end
     local second=mask(s,ShoppingTooltip2)
-    if pair and second==false then yieldPair(s) end
+    if pair and second==false then yieldPair(s);return end
+
+    hold(s,ShoppingTooltip1)
+    hold(s,ShoppingTooltip2)
 end
 local function comparisonOff()
     return not N.prefs.compare and ask(IsShiftKeyDown)~=true

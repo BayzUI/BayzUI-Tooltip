@@ -1100,7 +1100,7 @@ local function separateShown(frame)
     hooked[frame]="waiting"
     if not N.skinSurface or not N.prefs or N.prefs.disabled or not N.linesEnabled() then return end
     if (frame==ShoppingTooltip1 or frame==ShoppingTooltip2) and N.active and N.active.kind=="item"
-        and not N.clearing and (not frame.IsForbidden or ask(frame.IsForbidden,frame)==false) then
+        and not N.clearing and not N.returning and (not frame.IsForbidden or ask(frame.IsForbidden,frame)==false) then
 
         N.safe(N.watchShopping,N.active,true)
     end

@@ -28,8 +28,12 @@ local p=rect()
 for i=1,20 do
     plain("달라진 설명 "..i)
     has("달라진 설명 "..i,visible())
-    stable(p,2)
+    local now=rect()
+    if now~=p then expect(b.height==tonumber((p:match("^[^,]+,[^,]+,[^,]+,([^,]+)"))),"short text grew taller") end
+    stable(now,2)
+    p=now
 end
+expect(b.sizes<=before+3,"short text kept resizing")
 eq(b.hides,hidden);eq(b.shows,shown)
 stop()
 N.prefs.anchors={normal={all={position="cursor",point="TOPRIGHT",offsetX=0,offsetY=0}}}

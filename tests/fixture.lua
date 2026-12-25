@@ -50,6 +50,19 @@ end
 function stable(r,n,dt)
     for i=1,n or 1 do step(1,dt);eq(rect(),r,"reflow frame "..i) end
 end
+-- A late text that needs more room may grow the card once; after that it must not move again.
+function settle(r,n,dt)
+    local w,h,hides,shows,sizes=r:match("^[^,]+,[^,]+,([^,]+),([^,]+),([^,]+),([^,]+),([^,]+)$")
+    w,h,hides,shows,sizes=tonumber(w),tonumber(h),tonumber(hides),tonumber(shows),tonumber(sizes)
+    step(1,dt)
+    local c,now=live(),rect()
+    if now~=r then
+        expect(c.width>=w and c.height>h,"late text did not grow the card")
+        eq(c.hides or 0,hides,"card hidden while growing");eq(c.shows or 0,shows,"card shown again while growing")
+    end
+    stable(now,n or 3,dt)
+    return now
+end
 function visible()
     local out={}
     local c=live()

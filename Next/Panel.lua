@@ -1320,6 +1320,14 @@ local function span(font,text)
     font:SetText(text)
     return math.ceil(N.num(ask(font.GetUnboundedStringWidth or font.GetStringWidth,font)) or 0)
 end
+function N.textSpan(text)
+    local probe=N.card.probe
+    probe:SetWidth(0);probe:SetWordWrap(false)
+    typeface(probe,"GameFontHighlight")
+    local wide=span(probe,text)
+    probe:SetWordWrap(true)
+    return wide
+end
 local function fitWidth(s,b,body,compact,pet,figure,pad,icon,titleShift)
     local plain=s.kind=="text" or s.kind=="object" or s.kind=="minimap" or s.unitText
     local cap=compact and 304 or 327
@@ -1388,6 +1396,21 @@ local function keepTail(probe,text,width)
     end
 end
 
+-- 정보 칸의 값이 한 줄에 다 들어가지 않으면 두 줄 자리를 준다
+local function summaryTall(s,b,entry)
+    if not entry or s.kind=="unit" or s.companionOnly or s.sectionsY then return false end
+    local seen=s.tallText
+    if not seen then seen={};s.tallText=seen end
+    local key=entry[1].."\031"..entry[2]
+    if seen[key]==nil then
+        local probe=b.probe
+        probe:SetWidth(0);probe:SetWordWrap(false)
+        typeface(probe,"GameFontHighlight")
+        seen[key]=span(probe,entry[2])+3>math.max(math.floor(s.room*.62),s.room-span(probe,entry[1])-10)
+        probe:SetWordWrap(true)
+    end
+    return seen[key]
+end
 local function fitSummary(s,b,i,entry,x,y,h)
     local row=b.summary[i]
     local room=s.room
@@ -1401,15 +1424,17 @@ local function fitSummary(s,b,i,entry,x,y,h)
         local held=span(probe,entry[2])+3
         if held>right then
             local most=math.max(right,room-span(probe,entry[1])-10)
-            if held>most then shown=keepTail(probe,entry[2],most-3) end
+            if held>most and not (s.tallRows and s.tallRows[i]) then shown=keepTail(probe,entry[2],most-3) end
             right=math.min(held,most)
         end
         probe:SetWordWrap(true)
     end
     row.fitLabel,row.fitValue,row.shown=entry and entry[1] or nil,entry and entry[2] or nil,shown
-    if row.fitRight~=right or row.fitX~=x or row.fitY~=y or row.fitH~=h or row.fitRoom~=room then
-        row.fitRight,row.fitX,row.fitY,row.fitH,row.fitRoom=right,x,y,h,room
+    local tall=s.tallRows and s.tallRows[i] or false
+    if row.fitRight~=right or row.fitX~=x or row.fitY~=y or row.fitH~=h or row.fitRoom~=room or row.fitTall~=tall then
+        row.fitRight,row.fitX,row.fitY,row.fitH,row.fitRoom,row.fitTall=right,x,y,h,room,tall
         layout(row,b,x,y,room,h,right,false)
+        if tall then row.right:SetWordWrap(true) end
     end
 end
 
@@ -1484,7 +1509,8 @@ local function newLayout(s,b)
     if s.labelOnly then reserved=0 elseif s.companionOnly then reserved=1 end
     if not N.linesEnabled() then reserved=0 end
     local blocks=0
-    s.sectionsY=nil
+    s.sectionsY,s.tallText,s.tallRows=nil,nil,nil
+    s.room=room
     if s.kind=="item" and not s.special and #body>1 and N.prepareItemRows and N.linesEnabled() then
         blocks=N.prepareItemRows(s,math.min(178,maxHeight*.33)) or 0
         if blocks>0 then reserved=0 end
@@ -1497,7 +1523,13 @@ local function newLayout(s,b)
     end
     s.left,s.room=left,room
     s.reserved=reserved
-    local extra=0
+    local extra,taller=0,0
+    if reserved>0 and not locked then
+        s.tallRows={}
+        for i=1,reserved do
+            if summaryTall(s,b,s.hoverRows[i]) then s.tallRows[i]=true;taller=taller+line-1 end
+        end
+    end
     if isUnit and (UnitPower or UnitCastingInfo or (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex)) then
         local size=math.max(12,math.min(28,math.floor(N.num(prefs.auraSize) or 17)))
         local gap=math.max(0,math.min(8,math.floor(N.num(prefs.auraGap) or 2)))
@@ -1511,7 +1543,7 @@ local function newLayout(s,b)
         s.auraOffset=(pet and 23 or 25)+(prefs.auraOffset or 0)
         extra=s.auraOffset+s.auraHeight
     end
-    local footer=extra+blocks+21+reserved*(line+1)+(reserved>0 and 7 or 0)+(isUnit and 12 or 0)
+    local footer=extra+blocks+taller+21+reserved*(line+1)+(reserved>0 and 7 or 0)+(isUnit and 12 or 0)
     local r,g,blue,rr,rg,rb,class=tint(s)
     b.reactionFill=nil
     if s.kind=="unit" then toneUnit(s,b,r,g,blue,rr,rg,rb,class)
@@ -1604,7 +1636,7 @@ local function newLayout(s,b)
     b.rule:Hide()
     if remembered and not locked then
         local allowance=providerAllowance(body,line,s)
-        locked=math.min(math.floor(maxHeight),y+20+reserved*(line+1)+(reserved>0 and 6 or 0)+blocks+allowance)
+        locked=math.min(math.floor(maxHeight),y+20+reserved*(line+1)+(reserved>0 and 6 or 0)+blocks+taller+allowance)
         locked=math.max(locked,y+20+blocks)
         remembered.height=locked
     end
@@ -1627,8 +1659,9 @@ local function newLayout(s,b)
             b.summary[i].left.bzRed,b.summary[i].right.bzRed=nil,nil
             b.summary[i].left.bzText,b.summary[i].right.bzText=nil,nil
             b.summary[i].fitRight=nil
-            fitSummary(s,b,i,s.hoverRows[i],left,y,line+1)
-            y=y+line+1
+            local h=s.tallRows and s.tallRows[i] and line*2 or line+1
+            fitSummary(s,b,i,s.hoverRows[i],left,y,h)
+            y=y+h
         end
     end
     y=y+extra
@@ -1821,7 +1854,15 @@ end
 -- A use effect or price line can arrive after the card was laid out and land in a one-line slot.
 -- Returns true when a changed row no longer fits the height it was given.
 local function outgrown(s,b,body)
-    if s.kind~="item" and s.kind~="spell" then return false end
+    if s.kind=="unit" or s.companionOnly then return false end
+    if s.kind~="item" and #body>s.planned then return true end
+    if s.sectionsY then
+        if N.factsGrew(s) then return true end
+    elseif s.tallRows and s.kind~="item" then
+        for i=1,s.reserved do
+            if not s.tallRows[i] and summaryTall(s,b,s.hoverRows[i]) then return true end
+        end
+    end
     local probe=b.probe
     for i=2,math.min(#s.plan,#body) do
         local fmt,row=s.plan[i],body[i]
@@ -1856,7 +1897,7 @@ function N.draw(s)
     if not s.plan then
         local draft=s.draft==nil and s.kind=="item" and not s.special and #body<=1
             and (s.loading==true or s.borrowedTitle==true or s.quality==nil)
-        newLayout(s,b);N.position(s,true)
+        newLayout(s,b);s.planned=#body;N.position(s,true)
         s.draft=draft
         s.fontRev=fRev
     elseif s.kind=="unit" then
