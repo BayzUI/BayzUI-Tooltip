@@ -246,7 +246,9 @@ function N.launcherPosition(x,y)
     return nil,nil
 end
 function N.load()
+    local first = type(_G.BayzUI_TooltipDB)~="table"
     local acc = tableFor(_G,"BayzUI_TooltipDB")
+    if first then acc.firstLayout = 1 end    -- first install only: the icon row starts at the new place
     local char = tableFor(_G,"BayzUI_TooltipPerCharDB")
     local account = tableFor(acc,"general")
     local saved = account.SavedVariablesPerCharacter and char or acc

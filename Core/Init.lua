@@ -127,7 +127,9 @@ end
 
 function Settings.Load()
     local defaults = addon.defaultDB
+    local first = _G.BayzUI_TooltipDB == nil
     local account, char = savedTable("BayzUI_TooltipDB"), savedTable("BayzUI_TooltipPerCharDB")
+    if first then account.firstLayout = 1 end
     CoreBootstrap.sanitizeSavedConfig(account)
     Kit.Migrate(account, Settings.STEPS)
     addon:MergeVariable(defaults, account)

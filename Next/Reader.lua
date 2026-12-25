@@ -203,7 +203,8 @@ local function placeTooltipLauncher(btn,x,y)
         return
     end
     if gp and gp.PlaceLauncherDefault then
-        gp.PlaceLauncherDefault(btn)
+        local saved=_G.BayzUI_TooltipDB
+        gp.PlaceLauncherDefault(btn,type(saved)=="table" and saved.firstLayout)
         return
     end
     btn:SetPoint("TOPRIGHT",UIParent,"TOPRIGHT",-220,-180)
