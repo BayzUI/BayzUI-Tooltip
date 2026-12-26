@@ -1,9 +1,7 @@
-# v1.0.6
+# v1.0.7
 
 ### 한국어
-- 변경: 처음 설치하면 화면의 애드온 아이콘 줄이 새 기본 위치에서 시작합니다.
-- 이미 쓰고 계신 분의 위치와 설정은 바뀌지 않습니다.
+- 수정: 게임이 숨긴 이름을 공용 기능이 확인할 때 오류가 날 수 있던 곳을 고쳤습니다.
 
 ### English
-- Changed: on a first install, the row of addon icons starts at a new default place.
-- If you already use this addon, your places and settings stay as they are.
+- Fixed: the shared features could raise an error when checking a name the game keeps hidden.
