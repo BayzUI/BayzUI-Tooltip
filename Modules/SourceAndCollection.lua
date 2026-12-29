@@ -876,6 +876,7 @@ local DATA_TEXT_EN = {
     ["안퀴라즈 사원"] = "Temple of Ahn'Qiraj", ["안퀴라즈 폐허"] = "Ruins of Ahn'Qiraj",
     ["놈리건"] = "Gnomeregan", ["통곡의 동굴"] = "Wailing Caverns", ["죽음의 폐광"] = "The Deadmines",
     ["검은바위 나락"] = "Blackrock Depths", ["스칼로맨스"] = "Scholomance", ["실리더스"] = "Silithus",
+    ["동부 내륙지"] = "The Hinterlands", ["검은무쇠 광맥 (검은바위 나락)"] = "Dark Iron Deposit (Blackrock Depths)",
     ["운고로 분화구"] = "Un'Goro Crater", ["저습지"] = "Wetlands", ["달라란"] = "Dalaran",
     ["심장부 사냥개"] = "Core Hound", ["아주어고스"] = "Azuregos", ["레손"] = "Lethon",
     ["에메리스"] = "Emeriss", ["이손드레"] = "Ysondre", ["타에라"] = "Taerar",
@@ -966,7 +967,7 @@ function DropSourceInspector.composeSingleSourceRecord(recordItem, acc)
         return format("|cffC9A4EF[%s]|r |cffEDF4F7%s|r%s", EL("srcDungeon"), instName, coordTxt), -locID
 
     elseif kind == "DN" then
-        local zName = DropSourceInspector.dataText(DropSourceInspector.prettyZoneKey(locStr))
+        local zName = DropSourceInspector.dataText(DropSourceInspector.prettyZoneKey(DropSourceInspector.openPlace(locStr)))
         local bName = (extraID > 0) and npcFor(extraID, acc) or nil
         bName = bName or DropSourceInspector.dataText(subStr)
         return DropSourceInspector.composeLabeledRecord("C9A4EF", EL("srcMob"), zName, bName, "F1BD57", coordTxt), nil
@@ -975,7 +976,7 @@ function DropSourceInspector.composeSingleSourceRecord(recordItem, acc)
         local profName = DropSourceInspector.determineProfessionName(locID) or EL("srcGather")
         local skill = (subID > 0) and format(" (%d)", subID) or ""
         local locName = (extraID > 0) and DropSourceInspector.determineLocationName(extraID) or nil
-        local desc = DropSourceInspector.dataText(coordStr)
+        local desc = DropSourceInspector.dataText(DropSourceInspector.openPlace(coordStr))
         if desc and locName then
             return format("|cffAEE26A[%s]|r |cffEDF4F7%s%s|r |cff8398A6·|r |cffF1BD57%s|r |cff8398A6(%s)|r", EL("srcGather"), profName, skill, desc, locName), (extraID > 0 and extraID or nil)
         elseif desc then
@@ -995,10 +996,12 @@ function DropSourceInspector.composeSingleSourceRecord(recordItem, acc)
 
     elseif kind == "F" then
         local facName, standName = DropSourceInspector.determineFactionAndStanding(locID, subID)
+        -- "?": 파는 상인을 아직 본 적이 없는 평판 물건
+        local unseen = coordStr == "?" and format(" |cff8398A6(%s)|r", EL("srcUnseen")) or ""
         if standName then
-            return format("|cffAEE26A[%s]|r |cffEDF4F7%s|r |cff8398A6·|r |cffF1BD57%s|r", EL("srcFaction"), facName, standName), nil
+            return format("|cffAEE26A[%s]|r |cffEDF4F7%s|r |cff8398A6·|r |cffF1BD57%s|r%s", EL("srcFaction"), facName, standName, unseen), nil
         end
-        return format("|cffAEE26A[%s]|r |cffEDF4F7%s|r", EL("srcFaction"), facName), nil
+        return format("|cffAEE26A[%s]|r |cffEDF4F7%s|r%s", EL("srcFaction"), facName, unseen), nil
 
     elseif kind == "TK" then
         local tokName = (locID > 0) and itemFor(locID, acc) or nil
@@ -1164,6 +1167,42 @@ local function isClosedQuest(qid)
     return false
 end
 
+local CLOSED_NPCS = {
+    [6109] = true, [12397] = true, [14887] = true, [14888] = true, [14889] = true, [14890] = true,
+}
+
+local function isClosedNpc(npcID)
+    if not CLOSED_NPCS[npcID] then return false end
+    local D = _G.BayzUI_Data
+    if type(D) == "table" and type(D.GateOf) == "function" and type(D.IsGateOpen) == "function" then
+        local ok, gate = pcall(D.GateOf, "npc", npcID)
+        if ok and gate then return D.IsGateOpen(gate) == false end
+    end
+    return true
+end
+
+local CLOSED_FACTIONS = { [270] = true, [910] = true }
+
+local function isClosedFaction(factionID)
+    if not CLOSED_FACTIONS[factionID] then return false end
+    local D = _G.BayzUI_Data
+    if type(D) == "table" and type(D.GateOf) == "function" and type(D.IsGateOpen) == "function" then
+        local ok, gate = pcall(D.GateOf, "faction", factionID)
+        if ok and gate then return D.IsGateOpen(gate) == false end
+    end
+    return true
+end
+
+-- 장소를 여러 곳 적은 글에서 아직 없는 곳을 뺀다. 없는 곳만 적혀 있으면 nil
+local function openPlace(text)
+    local D = _G.BayzUI_Data
+    if type(text) == "string" and text ~= "" and type(D) == "table" and type(D.OpenPlace) == "function" then
+        local ok, kept = pcall(D.OpenPlace, text)
+        if ok then return kept end
+    end
+    return text
+end
+
 local function isExcludedItem(itemID)
     if type(itemID) ~= "number" or itemID <= 0 then return false end
     local D = _G.BayzUI_Data
@@ -1182,9 +1221,12 @@ end
 
 local function isSourceRecordClosed(recordItem)
     if type(recordItem) ~= "string" or recordItem == "" then return false end
-    local kind, locStr, subStr = strsplit(":", recordItem)
+    local kind, locStr, subStr, extraStr, noteStr = strsplit(":", recordItem)
     local locID = tonumber(locStr) or 0
     local subID = tonumber(subStr) or 0
+    if (kind == "DN" and isClosedNpc(tonumber(extraStr))) or (kind == "M" and isClosedNpc(subID)) then return true end
+    if kind == "F" then return isClosedFaction(locID) end
+    if kind == "G" then return noteStr ~= nil and noteStr ~= "" and openPlace(noteStr) == nil end
     if kind == "D" then
         return isClosedInstance(locID < 0 and -locID or locID)
     elseif kind == "DN" then
@@ -1201,6 +1243,7 @@ local function isSourceRecordClosed(recordItem)
     return false
 end
 DropSourceInspector.isSourceRecordClosed = isSourceRecordClosed
+DropSourceInspector.openPlace = openPlace
 
 function DropSourceInspector.recipeScrollSources(spellID, itemID, acc)
     local scrolls = DropSourceInspector.Index("scrolls")
@@ -1498,6 +1541,11 @@ function DropSourceInspector.composeCraftedExtras(rawCraft, itemID, shift, acc)
     end
 
     local rSrc = (lang == "koKR") and ((srcKo and srcKo ~= "" and srcKo) or srcEn) or srcEn
+    local data = _G.BayzUI_Data
+    if type(rSrc) == "string" and type(data) == "table" and type(data.OpenText) == "function" then
+        local ok, kept = pcall(data.OpenText, rSrc)
+        if ok and type(kept) == "string" then rSrc = kept end
+    end
     rSrc = DropSourceInspector.determineFactionRecipeSource(rSrc)
 
     local recipeParts = {}

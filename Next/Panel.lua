@@ -1856,6 +1856,13 @@ end
 local function outgrown(s,b,body)
     if s.kind=="unit" or s.companionOnly then return false end
     if s.kind~="item" and #body>s.planned then return true end
+    if s.kind=="item" and s.plan then
+        -- A line an addon added after the card was laid out: it must not land in the slot of the right-hand signature
+        -- (shown at the wrong side, or dropped with the lines after it).
+        for i=2,math.min(#s.plan,#body) do
+            if s.plan[i].onlyRight and body[i][1]~="" then return true end
+        end
+    end
     if s.sectionsY then
         if N.factsGrew(s) then return true end
     elseif s.tallRows and s.kind~="item" then

@@ -796,7 +796,9 @@ local function assessment(s,add)
 end
 local FALLBACK_GATHER = {
     peacebloom = { "herb", 1 }, ["평온초"] = { "herb", 1 },
-    silverleaf = { "herb", 1 }, ["은엽수 잎"] = { "herb", 1 },
+    silverleaf = { "herb", 1 }, ["은엽수 잎"] = { "herb", 1 }, ["은엽수 덤불"] = { "herb", 1 },
+    ["wilted peacebloom"] = { "herb", 1 }, ["시든 평온초"] = { "herb", 1 },
+    ["stunted silverleaf"] = { "herb", 1 }, ["성장이 더딘 은엽수잎"] = { "herb", 1 },
     earthroot = { "herb", 15 }, ["뱀뿌리"] = { "herb", 15 },
     mageroyal = { "herb", 50 }, ["마법초"] = { "herb", 50 },
     briarthorn = { "herb", 70 }, ["찔레가시"] = { "herb", 70 },
@@ -826,15 +828,27 @@ local FALLBACK_GATHER = {
     demonsage = { "herb", 300, true }, ["악마현자"] = { "herb", 300, true },
     marefoil = { "herb", 300, true }, ["악몽풀"] = { "herb", 300, true },
     ["copper vein"] = { "mine", 1 }, ["구리 광맥"] = { "mine", 1 },
+    ["poor copper vein"] = { "mine", 1 }, ["빈약한 구리 광맥"] = { "mine", 1 },
+    ["chunk of amber"] = { "mine", 1 }, ["호박석 덩어리"] = { "mine", 1 },
+    ["large chunk of amber"] = { "mine", 1 }, ["커다란 호박석 덩어리"] = { "mine", 1 },
     ["tin vein"] = { "mine", 65 }, ["주석 광맥"] = { "mine", 65 },
+    ["incendicite mineral vein"] = { "mine", 65 }, ["발연 광맥"] = { "mine", 65 },
+    ["lesser bloodstone deposit"] = { "mine", 75 }, ["저급 혈석 광맥"] = { "mine", 75 },
     ["silver vein"] = { "mine", 75 }, ["은 광맥"] = { "mine", 75 },
+    ["ooze covered silver vein"] = { "mine", 75 }, ["진흙으로 덮인 은 광맥"] = { "mine", 75 },
     ["iron deposit"] = { "mine", 125 }, ["철 광맥"] = { "mine", 125 },
     ["gold vein"] = { "mine", 155 }, ["금 광맥"] = { "mine", 155 },
+    ["ooze covered gold vein"] = { "mine", 155 }, ["진흙으로 덮인 금 광맥"] = { "mine", 155 },
     ["mithril deposit"] = { "mine", 175 }, ["미스릴 광맥"] = { "mine", 175 },
+    ["ooze covered mithril deposit"] = { "mine", 175 }, ["진흙으로 덮인 미스릴 광맥"] = { "mine", 175 },
     ["truesilver deposit"] = { "mine", 230 }, ["진은 광맥"] = { "mine", 230 },
+    ["ooze covered truesilver deposit"] = { "mine", 230 }, ["진흙으로 덮인 진은 광맥"] = { "mine", 230 },
     ["dark iron deposit"] = { "mine", 230 }, ["검은무쇠 광맥"] = { "mine", 230 },
     ["small thorium vein"] = { "mine", 245 }, ["작은 토륨 광맥"] = { "mine", 245 },
+    ["ooze covered thorium vein"] = { "mine", 245 }, ["진흙으로 덮인 토륨 광맥"] = { "mine", 245 },
     ["rich thorium vein"] = { "mine", 275 }, ["풍부한 토륨 광맥"] = { "mine", 275 },
+    ["ooze covered rich thorium vein"] = { "mine", 275 }, ["진흙으로 덮인 풍부한 토륨 광맥"] = { "mine", 275 },
+    ["heavy thorium vein"] = { "mine", 300 }, ["육중한 토륨 광맥"] = { "mine", 300 },
 }
 
 local function gatherFallback(variant, add)

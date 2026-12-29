@@ -519,7 +519,7 @@ function N.capture(s)
     local rows=s.scratch or {}
     local used=0
     local tagged=false
-    local nativeStock,bagTagIndex,unitTitle
+    local nativeStock,bagTagIndex,unitTitle,ownTag
     local sectionStart,bagTagStart=2
     local probes=s.effectProbe
     local effects=0
@@ -570,6 +570,17 @@ function N.capture(s)
             end
             row.mine=mine
             rows[used]=row
+            if tag and s.kind=="item" and l=="" then ownTag=used end
+        end
+    end
+    -- a line added after our signature goes above it
+    if ownTag and ownTag<used then
+        local row=rows[ownTag]
+        for i=ownTag,used-1 do rows[i]=rows[i+1] end
+        rows[used]=row
+        if bagTagIndex and bagTagIndex>ownTag then
+            bagTagIndex=bagTagIndex-1
+            if bagTagStart and bagTagStart>ownTag then bagTagStart=bagTagStart-1 end
         end
     end
     if probes then s.effectCount=effects end
