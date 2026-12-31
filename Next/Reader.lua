@@ -1503,7 +1503,7 @@ local function styleSummaryText()
                     else
                         local isHide=key:sub(1,4)=="hide" or inverted[key]
                         local raw=N.prefs[key]==true
-                        isOn=isHide and (not raw) or raw
+                        if isHide then isOn=not raw else isOn=raw end
                     end
                     if isOn then
                         active=active+1
