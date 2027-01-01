@@ -1,13 +1,15 @@
-# v1.0.8
+# v1.0.9
 
 ### 한국어
-- 추가: 육중한 토륨 광맥, 호박석 덩어리, 진흙으로 덮인 광맥 등 빠져 있던 채집물의 필요 숙련도를 넣었습니다.
-- 수정: 늦게 추가된 줄이 빠지거나 오른쪽으로 밀리던 문제를 고쳤습니다.
-- 데이터: 공격대 후반 보스 전리품과 티어 토큰의 얻는 곳을 채우고, 아직 열리지 않은 곳의 획득처를 정리했습니다. 파는 상인이 확인되지 않은 평판 물건은 "미확인"으로 표시합니다.
-- 게임에서 새로 확인한 데이터(획득처 정보)를 반영했습니다.
+- 추가: 주문 툴팁에 마나 1당 치유량, 피해량, 흡수량과 마나 효율이 가장 좋은 등급을 보여 줍니다. 설정의 "주문 마나 효율"에서 끌 수 있습니다.
+- 수정: 아이템 레벨 61 이상 영웅 장비의 마력 추출 결과를 마력의 결정체 1개로 바로잡았습니다.
+- 수정: 설정 창의 켜짐 개수가 잘못 나오던 문제를 고쳤습니다.
+- 데이터: 화산 심장부 제조법의 잘못된 획득처를 정리했습니다.
+- 안내: 새 파일이 들어 있어 업데이트한 뒤 게임을 완전히 껐다 켜야 합니다.
 
 ### English
-- Added: required skill for missing gathering nodes such as heavy thorium veins, chunks of amber and ooze covered veins.
-- Fixed: a line added late could go missing or shift to the right side.
-- Data: added sources for later raid loot and tier tokens, and cleaned up sources in places that are not open yet. Reputation items with no confirmed vendor are marked as not confirmed.
-- Added newly confirmed data from the game (item sources).
+- Added: spell tooltips show healing, damage or absorption per mana and the most mana efficient rank. You can turn it off with "Spell mana efficiency" in the options.
+- Fixed: epic gear of item level 61 and above is now shown to disenchant into one Nexus Crystal.
+- Fixed: the number of enabled options in the settings window was wrong.
+- Data: corrected the sources of Molten Core recipes.
+- Note: this update has new files, so please close the game completely and start it again.
