@@ -1266,6 +1266,11 @@ local function toggleRow(key,ko,en,hideFn,afterFn)
     }
 end
 
+local function manaRow()
+    local row=toggleRow("hideManaValue","","")
+    row.text=function() return N.manaWord("toggle") end
+    return row
+end
 local function disenchantRow()
     local row=toggleRow("hideDisenchant","","",function() return N.prefs.hidePrices==true end)
     row.text=function() return N.disenchantWord("toggle") end
@@ -1846,6 +1851,7 @@ local function buildTabs()
                         toggleRow("hideSource","획득처","Sources"),
                         toggleRow("hidePrices","가격과 시세","Prices"),
                         disenchantRow(),
+                        manaRow(),
                     },
                 },
                 {

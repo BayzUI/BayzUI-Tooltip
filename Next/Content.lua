@@ -769,6 +769,7 @@ local function spell(s,add)
     local rank=str(ask(C_Spell and C_Spell.GetSpellSubtext or GetSpellSubtext,id))
     if not rank and GetSpellInfo then local _,r=ask(GetSpellInfo,id);rank=str(r) end
     add(T("주문 등급","Spell rank"),rank,42)
+    if s.kind=="spell" then N.manaFacts(id,add) end
     local cast=num(field(info,"castTime"))
     if cast and cast>0 and s.kind~="aura" then
         local seconds=string.format("%.2f",cast*.001):gsub("0+$",""):gsub("%.$","")

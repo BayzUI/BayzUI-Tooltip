@@ -44,6 +44,8 @@ Next\Inspect.lua
 Next\Observations.lua
 Next\DisenchantData.lua
 Next\Disenchant.lua
+Next\ManaData.lua
+Next\ManaValue.lua
 Next\Content.lua
 Next\Panel.lua
 Next\Attachments.lua
